@@ -1,0 +1,12 @@
+[Unit]
+Description=Send ADSB data to ADSBHUB
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/adsbhub.sh 
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+

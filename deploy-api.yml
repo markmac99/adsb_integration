@@ -1,0 +1,32 @@
+- hosts: metsatpi
+  vars_files: 
+    - /mnt/c/Users/{{ lookup('env','USER' )}}/apikeys/mqvariables.enc
+  vars:
+    srcdir: "/mnt/c/Users/{{ lookup('env','USER' )}}/OneDrive/dev/tackley/adsb_integration"
+  tasks:
+  - name: import variables 
+    include_vars: local-vars.yml
+  - name: Copy files
+    copy: src={{ item.src }} dest={{ item.dest }} mode={{ item.mode }}
+    with_items:
+    #
+    # a service file to automate publication to adsbhub.org
+    - {src: '{{srcdir}}/api/adsbapi.service', dest: '{{destdir}}/api/', mode: '644', backup: yes }
+    - {src: '{{srcdir}}/api/installapi.sh', dest: '{{destdir}}/api/', mode: '744', backup: yes }
+    - {src: '{{srcdir}}/api/adsbapi.py', dest: '{{destdir}}/api/', mode: '644', backup: yes }
+    - {src: '{{srcdir}}/api/startup.sh', dest: '{{destdir}}/api/', mode: '744', backup: yes }
+    - {src: '{{srcdir}}/api/stop.sh', dest: '{{destdir}}/api/', mode: '744', backup: yes }
+    - {src: '{{srcdir}}/api/adsbapi.keys', dest: '{{destdir}}/api/', mode: '600', backup: yes }
+
+  - name: set run dir in service file
+    ansible.builtin.replace:
+      path: '{{destdir}}/api/adsbapi.service'
+      regexp: 'RUNDIR'
+      replace: '{{ rundir | expandvars }}'
+
+  - name: set run user in service file
+    ansible.builtin.replace:
+      path: '{{destdir}}/api/adsbapi.service'
+      regexp: 'User='
+      replace: 'User={{ ansible_user }}'
+    

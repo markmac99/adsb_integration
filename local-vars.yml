@@ -1,0 +1,4 @@
+destdir: ~/source/adsbhub
+datadir: ~/adsb
+logdir: ~/logs
+rundir: /home/{{ansible_user}}/source/adsbhub

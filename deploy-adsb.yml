@@ -1,0 +1,47 @@
+- hosts: metsatpi
+  vars_files: 
+    - /mnt/c/Users/{{ lookup('env','USER' )}}/apikeys/mqvariables.enc
+  vars:
+    srcdir: "/mnt/c/Users/{{ lookup('env','USER' )}}/OneDrive/dev/tackley/adsb_integration"
+  tasks:
+  - name: import variables 
+    include_vars: local-vars.yml
+  - name: Copy files
+    copy: src={{ item.src }} dest={{ item.dest }} mode={{ item.mode }}
+    with_items:
+    #
+    # a service file to automate publication to adsbhub.org
+    - {src: '{{srcdir}}/send/adsbhub.service', dest: '{{destdir}}/send/', mode: '644', backup: yes }
+    - {src: '{{srcdir}}/send/installadsbhub.sh', dest: '{{destdir}}/send/', mode: '744', backup: yes }
+    #
+    # Scripts to collect data from data.adsbhub.org
+    - {src: '{{srcdir}}/collect/sbs/sbs1_parsing.py', dest: '{{destdir}}/collect/sbs/', mode: '644', backup: yes }
+    - {src: '{{srcdir}}/collect/sbs/sbs1_protocol.py', dest: '{{destdir}}/collect/sbs/', mode: '644', backup: yes }
+    - {src: '{{srcdir}}/collect/getAdsbData.sh', dest: '{{destdir}}/collect/', mode: '744', backup: yes }
+    - {src: '{{srcdir}}/collect/adsbCapture.py', dest: '{{destdir}}/collect/', mode: '644', backup: yes }
+    - {src: '{{srcdir}}/collect/adsbcapture.service', dest: '{{destdir}}/collect/', mode: '644', backup: yes }
+    - {src: '{{srcdir}}/collect/installcapture.sh', dest: '{{destdir}}/collect/', mode: '744', backup: yes }
+    #
+    # scripts to extract data from both the realtime local and collected remote data
+    - {src: '{{srcdir}}/localAdsbData.py', dest: '{{destdir}}/', mode: '644', backup: yes }
+    - {src: '{{srcdir}}/remoteAdsbData.py', dest: '{{destdir}}/', mode: '644', backup: yes }
+    - {src: '{{srcdir}}/adsbDatabases.py', dest: '{{destdir}}/', mode: '644', backup: yes }
+    - {src: '{{srcdir}}/utils.py', dest: '{{destdir}}/', mode: '644', backup: yes }
+    - {src: '{{srcdir}}/latestAdsbData.sh', dest: '{{destdir}}/', mode: '744', backup: yes }
+    - {src: '{{srcdir}}/getStats.sh', dest: '{{destdir}}/', mode: '744', backup: yes }
+    #
+    # the python Requirements file
+    - {src: '{{srcdir}}/requirements.txt', dest: '{{destdir}}/', mode: '754', backup: yes }
+    # a shared config file
+    - {src: '{{srcdir}}/adsbcapture.ini.sample', dest: '{{destdir}}/adsbcapture.ini', mode: '644', backup: yes }
+
+  - name: set datadir
+    ansible.builtin.replace:
+      path: '{{destdir}}/adsbcapture.ini'
+      regexp: 'data = '
+      replace: 'data = {{ datadir | expandvars }}'
+  - name: update logdir
+    ansible.builtin.replace:
+      path: '{{destdir}}/adsbcapture.ini'
+      regexp: "logs = "
+      replace: "logs = {{ logdir | expandvars }}"

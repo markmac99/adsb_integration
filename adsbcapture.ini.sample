@@ -1,0 +1,20 @@
+# copyright Mark McIntyre 2026
+
+# config file for adsb data collectors
+
+[datastore]
+data = 
+logs = 
+
+[datasource]
+hostname = data.adsbhub.org
+port = 5002
+
+[localsource]
+jsondir = /run/dump1090-fa
+lookback = 600
+
+[location]
+lat = 51.88
+lon = -1.31
+dist = 50

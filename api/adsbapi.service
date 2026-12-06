@@ -1,0 +1,17 @@
+[Unit]
+Description=Expose ADSB data using flask
+After=network.target
+
+[Service]
+ExecStart=RUNDIR/api/startup.sh
+ExecStop=RUNDIR/api/stop.sh
+WorkingDirectory=RUNDIR/api
+Restart=always
+RestartSec=5
+User=
+
+[Install]
+WantedBy=multi-user.target
+
+# sudo cp adsbapi.service /lib/systemd/system/
+# sudo systemctl daemon-reload && sudo systemctl enable adsbapi && sudo systemctl start adsbapi

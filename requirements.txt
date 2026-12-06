@@ -1,0 +1,7 @@
+# copyright Mark McIntyre, 2026
+
+# requirements for adsb integration
+pandas
+flask
+requests
+beautifulsoup4

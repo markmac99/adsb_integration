@@ -1,0 +1,289 @@
+# copyright Mark McIntyre, 2026
+
+# a database class for my aircraft information
+
+import sqlite3
+import os
+from time import sleep
+import requests
+from bs4 import BeautifulSoup
+
+#from utils import getConfig, setupLogging
+
+
+def getAircraftDetailsFromWeb(hex_ident):
+    """
+    A function to collect data on an individual aircraft from the blackswan.ch website
+    given its ICAO code (hex_ident)
+    """
+
+    remoteurl = f'https://blackswan.ch/?q={hex_ident}'
+
+    res = requests.get(remoteurl)
+    if res.status_code == 200:
+        soup = BeautifulSoup(res.text, 'html.parser')
+        hexid = soup.find('span', class_='aircraft-hex mono')
+        reg_id = soup.find('span', class_='aircraft-reg-cell')
+        call = soup.find('span', class_='aircraft-callsign mono')
+        type_id = soup.find('span', class_='aircraft-type mono')
+        type_desc = soup.find('span', class_='aircraft-model-main')
+
+        ret_hexid = hexid.text.strip() if hasattr(hexid, 'text') else hex_ident
+        reg_id = reg_id.text.strip() if hasattr(reg_id, 'text') else ''
+        call = call.text.strip() if hasattr(call, 'text') else ''
+        type_id = type_id.text.strip() if hasattr(type_id, 'text') else ''
+        type_desc = type_desc.text.strip() if hasattr(type_desc, 'text') else ''
+            
+        return [ret_hexid, reg_id, call, type_id, type_desc]
+    else:
+        return None
+
+class AircraftDB():
+    """
+    A class to handle aircraft the registration details database
+    """
+
+    def __init__(self, db_path, db_name='aircraft.db',verbose=False):
+        """
+        Create a database instance
+
+        Parameters:
+        db_path         : path to the location of the database
+        db_name         : name to use, default aircraft.db
+
+        """
+        self.db_path = db_path
+        self.db_name = db_name
+        db_full_name = os.path.join(db_path, f'{db_name}')
+        if verbose:
+            print(f'opening database {db_full_name}')
+        con = sqlite3.connect(db_full_name)
+        self.dbhandle = con
+        con.execute('pragma journal_mode=wal')
+        con.execute('CREATE TABLE if not exists aircraft(hex_ident VARCHAR UNIQUE, ' \
+                    'reg_id VARCHAR, call_sign VARCHAR, type_code VARCHAR, type_desc VARCHAR)')
+        self._commitDatabase()
+
+    def _commitDatabase(self):
+        """
+        Commit the db. This function exists so we can do lazy writes
+        """
+        self.dbhandle.commit()
+        try:
+            self.dbhandle.execute('pragma wal_checkpoint(TRUNCATE)')
+        except Exception:
+            self.dbhandle.execute('pragma wal_checkpoint(PASSIVE)')
+        return 
+
+    def closeDatabase(self):
+        """
+        Close the database, making sure we commit any pending updates
+        """
+
+        if self.dbhandle:
+            self._commitDatabase()
+            self.dbhandle.close()
+            self.dbhandle = None
+        return 
+
+    def addAircraft(self, hex_ident, reg_id=None, call_sign=None, type_code=None, type_desc=None):
+        res = self.dbhandle.execute('select call_sign from aircraft where hex_ident=?',(hex_ident,)).fetchone()
+        if res:
+            # theres already an entry for this one
+            return False
+        if not call_sign:
+            hex_ident, reg_id, call_sign, type_code, type_desc = getAircraftDetailsFromWeb(hex_ident)
+        for retry in range(10):
+            try:
+                self.dbhandle.execute('insert into aircraft values (?,?,?,?,?)', 
+                                    (hex_ident.upper(), reg_id, call_sign, type_code, type_desc))
+                self._commitDatabase()
+                return True
+            except sqlite3.OperationalError as e:
+                print(f'failed to insert {hex_ident}, try {retry+1}/10')
+                print(f'reason: {e}')
+                sleep(1)
+            except Exception as e:
+                print(f'unable to insert {hex_ident} into database')
+                print(f'reason: {e}')
+                return False
+        print(f'unable to add {hex_ident} after ten tries')
+        return False
+
+    def getAircraft(self, hex_ident=None, reg_id=None, call_sign=None, req_field=None):
+        if hex_ident:
+            res = self.dbhandle.execute('select hex_ident, reg_id, call_sign, type_code, type_desc ' \
+                                        'from aircraft where hex_ident=?', (hex_ident.upper(),)).fetchall()
+            if len(res) == 0:
+                hex_ident, reg_id, call_sign, type_code, type_desc  = getAircraftDetailsFromWeb(hex_ident)
+                if hex_ident:
+                    self.addAircraft(hex_ident, reg_id, call_sign, type_code, type_desc )
+                    return [hex_ident, reg_id, call_sign, type_code, type_desc]
+        elif call_sign:
+            res = self.dbhandle.execute('select hex_ident,  reg_id, call_sign, type_code, type_desc ' \
+                                        'from aircraft where call_sign=?', (call_sign,)).fetchall()
+        elif reg_id:
+            res = self.dbhandle.execute('select hex_ident, reg_id, call_sign, type_code, type_desc ' \
+                                        'from aircraft where reg_id=?', (reg_id,)).fetchall()
+        else:
+            print('must pass one of hex_ident, call_sign or reg_id')
+            return None
+        if res:
+            return res[0]
+        else:
+            return None
+
+    def getAircraftType(self, hex_ident):
+        vals = self.getAircraft(hex_ident)
+        if vals:
+            return vals[4]
+        else: 
+            return ''
+
+    def updateAircraftDesc(self, hex_ident, type_desc):
+        self.dbhandle.execute('update aircraft set type_desc=? where hex_ident=?',(type_desc, hex_ident))
+        self._commitDatabase()
+
+    def updateAircraftReg(self, hex_ident, reg_id):
+        self.dbhandle.execute('update aircraft set reg_id=? where hex_ident=?',(reg_id, hex_ident))
+        self._commitDatabase()
+
+    def updateAircraftCallsign(self, hex_ident, call_sign):
+        self.dbhandle.execute('update aircraft set call_sign=? where hex_ident=?',(call_sign, hex_ident))
+        self._commitDatabase()
+
+
+class SBSMessageDB():
+    """
+    A class to encapsulate a database to store SBS messages from adsbhub.com
+    """
+
+    def __init__(self, db_path, db_name='sbsmessages.db',verbose=False):
+        """
+        Create a database instance
+
+        Parameters:
+        db_path         : path to the location of the database
+        db_name         : name to use, default sbsmessages.db
+
+        """
+        self.db_path = db_path
+        self.db_name = db_name
+        db_full_name = os.path.join(db_path, f'{db_name}')
+        if verbose:
+            print(f'opening database {db_full_name}')
+        con = sqlite3.connect(db_full_name)
+        self.dbhandle = con
+        sbs_field_list = ['message_type', 'transmission_type', 'session_id', 'aircraft_id',
+                      'hex_ident', 'flight_id', 'date_message_generated',
+                      'time_message_generated', 'date_message_logged', 'time_message_logged',
+                      'call_sign', 'altitude', 'ground_speed', 'track', 'latitude',
+                      'longitude', 'vertical_rate', 'squawk', 'alert_squawk_change',
+                      'emergency', 'spi_ident', 'ss_on_ground']
+
+        con.execute('pragma journal_mode=wal')
+
+        fldlist = ' VARCHAR,'.join(sbs_field_list)
+
+        con.execute(f'CREATE TABLE if not exists sbsmessages({fldlist})')
+        self._commitDatabase()
+
+    def _commitDatabase(self):
+        """
+        Commit the db. This function exists so we can do lazy writes
+        """
+        self.dbhandle.commit()
+        try:
+            self.dbhandle.execute('pragma wal_checkpoint(TRUNCATE)')
+        except Exception:
+            self.dbhandle.execute('pragma wal_checkpoint(PASSIVE)')
+        return 
+
+    def closeDatabase(self):
+        """
+        Close the database, making sure we commit any pending updates
+        """
+
+        if self.dbhandle:
+            self._commitDatabase()
+            self.dbhandle.close()
+            self.dbhandle = None
+        return 
+
+
+class FlightDB():
+    """
+    A class to encapsulate a database to store flight details - callsign, from, to
+    """
+
+    def __init__(self, db_path, db_name='flights.db',verbose=False):
+        """
+        Create a database instance
+
+        Parameters:
+        db_path         : path to the location of the database
+        db_name         : name to use, default sbsmessages.db
+
+        """
+        self.db_path = db_path
+        self.db_name = db_name
+        db_full_name = os.path.join(db_path, f'{db_name}')
+        if verbose:
+            print(f'opening database {db_full_name}')
+        con = sqlite3.connect(db_full_name)
+        self.dbhandle = con
+        con.execute('pragma journal_mode=wal')
+
+        flds = ['call_sign','origin','destination']
+        fldlist = ' VARCHAR,'.join(flds) + ' VARCHAR'
+
+        con.execute(f'CREATE TABLE if not exists flights({fldlist})')
+        self._commitDatabase()
+
+    def _commitDatabase(self):
+        """
+        Commit the db. This function exists so we can do lazy writes
+        """
+        self.dbhandle.commit()
+        try:
+            self.dbhandle.execute('pragma wal_checkpoint(TRUNCATE)')
+        except Exception:
+            self.dbhandle.execute('pragma wal_checkpoint(PASSIVE)')
+        return 
+
+    def closeDatabase(self):
+        """
+        Close the database, making sure we commit any pending updates
+        """
+
+        if self.dbhandle:
+            self._commitDatabase()
+            self.dbhandle.close()
+            self.dbhandle = None
+        return 
+
+    def getOrigin(self, call_sign):
+        res = self.dbhandle.execute('select origin from flights where call_sign=?', (call_sign,)).fetchone()
+        if res:
+            return res[0]
+        else:
+            return ''
+
+    def getDestination(self, call_sign):
+        res = self.dbhandle.execute('select destination from flights where call_sign=?', (call_sign,)).fetchone()
+        if res:
+            return res[0]
+        else:
+            return ''
+
+if __name__ == '__main__':
+
+    db = AircraftDB('.')
+    db.addAircraft('4008B1','G-EUPP','BA755','A319','Airbus A319-111')
+
+    res = db.getAircraft(hex_ident='4008B1')
+    print(res)
+    res = db.getAircraft(call_sign='BAW755')
+    print(res)
+    res = db.getAircraft(reg_id='G-EUPP')
+    print(res)

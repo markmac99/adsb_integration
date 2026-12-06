@@ -1,0 +1,13 @@
+[Unit]
+Description=Collect ADSB data from ADSBHUB
+After=network.target
+
+[Service]
+ExecStart=/home/mark/source/adsbhub/collect/getAdsbData.sh 
+Restart=always
+RestartSec=5
+User=mark
+
+[Install]
+WantedBy=multi-user.target
+
