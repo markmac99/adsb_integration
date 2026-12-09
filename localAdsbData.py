@@ -41,7 +41,7 @@ def getLatestData(jsondir='/run/dump1090-fa', reporttime=None, lookback=600):
         if checktime - int(jsd['now']) <= lookback:
             usedlist.append(jsd)
     usedlist = sorted(usedlist, key=lambda k: int(k['now']))
-    adsblog.info(f'reviewing {len(usedlist)} files')
+    #adsblog.info(f'reviewing {len(usedlist)} files')
 
     # go through creating a list of recent aircraft
     reported = {}
@@ -101,8 +101,8 @@ if __name__ == '__main__':
     os.makedirs(datadir, exist_ok=True)    
     os.makedirs(logdir, exist_ok=True)    
 
-    setupLogging(logdir, 'localadsb')
-    adsblog.info('starting...')
+    #setupLogging(logdir, 'localadsb')
+    #adsblog.info('starting...')
 
     res1 = getNearby(lat, lon, dist, datadir)
     res2 = getLatestData(jsondir)
@@ -136,4 +136,4 @@ if __name__ == '__main__':
         print(mergeddata)
     else:
         print('nothing to display')
-    adsblog.info('....done')
+    #adsblog.info('....done')
