@@ -40,12 +40,17 @@ def require_appkey(view_function):
 @app.route('/values')
 @require_appkey
 def get_values():
-    loclat = request.args.get('latitude', default=lat, type=float)
-    loclon = request.args.get('longitude', default=lon, type=float)
-    locdist = request.args.get('distance', default=dist, type=float)
+    loclat = request.args.get('lat', default=lat, type=float)
+    loclon = request.args.get('lon', default=lon, type=float)
+    locdist = request.args.get('dist', default=dist, type=float)
+    maxrows = request.args.get('maxrows', default=25, type=int)
+
+    print('request received', lat, lon, dist, maxrows)
 
     res1 = getNearby(loclat, loclon, locdist, datadir)
-    res2 = getLatestData(jsondir)
+    print('getting latest data')
+    res2 = getLatestData(datadir, jsondir)
+    print('merging')
     if len(res2)>0 and len(res1)>0:
         combi = pd.concat([res1, res2])
     elif len(res2)>0:
@@ -55,20 +60,12 @@ def get_values():
     if len(combi) > 0:
         sorteddata = combi.sort_values(by=['hex_ident', 'dt_logged'], ascending=False)
         mergeddata = sorteddata.drop_duplicates(subset=['hex_ident'], keep='first')
-
-        # set the aircraft type
-        aircraftdb = AircraftDB(datadir)
-        mergeddata['aircraft_id'] = [aircraftdb.getAircraftType(x) for x in mergeddata.hex_ident]
-        aircraftdb.closeDatabase()
-
+        # sort by timestamp
         mergeddata = mergeddata.sort_values(by=['dt_logged'], ascending=False)
 
-        # set the origin and dest
-        flightdb = FlightDB(datadir)
-        mergeddata['from'] = [flightdb.getOrigin(x, y, True) for x,y in zip(mergeddata.call_sign,mergeddata.hex_ident)]
-        mergeddata['to'] = [flightdb.getDestination(x, y, True) for x,y in zip(mergeddata.call_sign,mergeddata.hex_ident)]
-        flightdb.closeDatabase()
-
+        # select only the first maxrows, to avoid unnecessary retrieval of origin/dest/distance/bearing
+        mergeddata = mergeddata.head(maxrows)
+        # add the bearing and distance from the observer
         observer = (loclat, loclon)
         mergeddata['dist'] = [distanceBetween(observer, (float(x),float(y))) for x,y in zip(mergeddata.latitude,mergeddata.longitude)]
         mergeddata['bearing'] = [bearingTo(observer, (float(x),float(y))) for x,y in zip(mergeddata.latitude,mergeddata.longitude)]

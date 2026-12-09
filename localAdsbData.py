@@ -14,12 +14,12 @@ from math import isnan
 
 from remoteAdsbData import getNearby
 from adsbDatabases import AircraftDB, FlightDB
-from utils import getConfig, setupLogging, degreesToCardinal, distanceBetween, bearingTo
+from utils import getConfig, degreesToCardinal, distanceBetween, bearingTo
 
 adsblog = logging.getLogger("localadsb")
 
 
-def getLatestData(jsondir='/run/dump1090-fa', reporttime=None, lookback=600):
+def getLatestData(dbpath, jsondir='/run/dump1090-fa', reporttime=None, lookback=600):
 
     if not reporttime:
         reporttime = datetime.datetime.now(tz=datetime.timezone.utc)
@@ -64,9 +64,9 @@ def getLatestData(jsondir='/run/dump1090-fa', reporttime=None, lookback=600):
                         if fld in aircraft:
                             reported[id][fld] = degreesToCardinal(aircraft[fld]) if fld=='track' else aircraft[fld]
                     if 'type' in aircraft:
-                        reported[id]['aircraft_id'] = aircraft['type']
+                        reported[id]['type_desc'] = aircraft['type']
                     else:
-                        reported[id]['aircraft_id'] = 'none'
+                        reported[id]['type_desc'] = 'none'
                 # if the value wasn't set previously, us the most recent one
                 for fld in ['alt_geom','lat','lon','gs','geom_rate']:
                     if fld in aircraft and fld not in reported[id]:
@@ -89,6 +89,53 @@ def getLatestData(jsondir='/run/dump1090-fa', reporttime=None, lookback=600):
             df['last_upd'] = [datetime.datetime.fromtimestamp(x) for x in df.dt_logged]
             df = df.sort_values(by=['last_upd'], ascending=True)
 
+        # merge in the aircraft type and registration
+        df = df.set_index('hex_ident')
+
+        acdb = AircraftDB(dbpath)
+        acdf = acdb.asDataframe()
+        df = df.join(acdf, suffixes=['','_r'])
+
+        df = df.drop(columns=['call_sign_r', 'type_code'])
+        df = df.reset_index()
+
+        na_typ = df[df.reg_id.isna()]
+        for hex_ident in na_typ.hex_ident:
+            res = acdb.addAircraft(hex_ident)
+            if res:
+                idx = df.index[df.hex_ident == hex_ident]
+                df.loc[idx, 'reg_id'] = res[1]
+                df.loc[idx, 'type_desc_r'] = res[4]
+
+        acdb.closeDatabase()
+        df = df.drop(columns=['type_desc'])
+        df = df.rename(columns={'type_desc_r': 'type_desc'})
+
+        # merge in the route information where available
+        df = df.set_index('call_sign')
+        fldb = FlightDB(dbpath)
+        fldf = fldb.asDataframe()
+        df = df.join(fldf, suffixes=['','_r'])
+        df = df.reset_index()
+
+        # fill in some blanks
+        df['vertical_rate'] = df.vertical_rate.fillna(0)
+        df['ground_speed'] = df.ground_speed.fillna(0)
+        df['altitude'] = df.altitude.fillna(0)
+
+        na_origins = df[df.origin.isna()]
+        for reg_id, call_sign in zip(na_origins.reg_id,na_origins.call_sign):
+            res = fldb.addRouteDetails(reg_id, call_sign)
+            if res:
+                idx = df.index[df.call_sign==call_sign]
+                df.loc[idx, 'origin'] = res[0]
+                df.loc[idx, 'destination'] = res[1]
+                df.loc[idx, 'origin_name'] = res[2]
+                df.loc[idx, 'dest_name'] = res[3]
+
+        fldb.closeDatabase()
+        #df = df.drop(columns = ['level_0', 'index', 'hex_ident_r', 'call_sign_r'])
+
         return df
     else:
         return None
@@ -105,7 +152,7 @@ if __name__ == '__main__':
     #adsblog.info('starting...')
 
     res1 = getNearby(lat, lon, dist, datadir)
-    res2 = getLatestData(jsondir)
+    res2 = getLatestData(datadir, jsondir)
     if len(res2) > 0  and len(res1) > 0:
         combi = pd.concat([res1, res2])
     elif len(res2) > 0:
@@ -116,15 +163,6 @@ if __name__ == '__main__':
     if len(combi) > 0: 
         sorteddata = combi.sort_values(by=['hex_ident', 'dt_logged'], ascending=False)
         mergeddata = sorteddata.drop_duplicates(subset=['hex_ident'], keep='first')
-        aircraftdb = AircraftDB(datadir)
-        mergeddata['aircraft_id'] = [aircraftdb.getAircraftType(x) for x in mergeddata.hex_ident]
-        aircraftdb.closeDatabase()
-
-        # set the origin and dest
-        flightdb = FlightDB(datadir)
-        mergeddata['from'] = [flightdb.getOrigin(x, y) for x,y in zip(mergeddata.call_sign,mergeddata.hex_ident)]
-        mergeddata['to'] = [flightdb.getDestination(x, y) for x,y in zip(mergeddata.call_sign,mergeddata.hex_ident)]
-        flightdb.closeDatabase()
 
         observer = (lat, lon)
         mergeddata['dist'] = [distanceBetween(observer, (float(x),float(y))) for x,y in zip(mergeddata.latitude,mergeddata.longitude)]

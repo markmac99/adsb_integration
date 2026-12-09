@@ -8,6 +8,7 @@ from time import sleep
 import requests
 from bs4 import BeautifulSoup
 from pyflightdata import FlightData
+import pandas as pd
 
 def getAircraftDetailsFromWeb(hex_ident):
     """
@@ -165,7 +166,7 @@ class AircraftDB():
                 self.dbhandle.execute('insert into aircraft values (?,?,?,?,?)', 
                                     (hex_ident.upper(), reg_id, call_sign, type_code, type_desc))
                 self._commitDatabase()
-                return True
+                return [hex_ident.upper(), reg_id, call_sign, type_code, type_desc]
             except sqlite3.OperationalError as e:
                 print(f'failed to insert {hex_ident}, try {retry+1}/10')
                 print(f'reason: {e}')
@@ -173,21 +174,18 @@ class AircraftDB():
             except Exception as e:
                 print(f'unable to insert {hex_ident} into database')
                 print(f'reason: {e}')
-                return False
+                return None
         print(f'unable to add {hex_ident} after ten tries')
-        return False
+        return None
 
     def getAircraft(self, hex_ident=None, reg_id=None, call_sign=None, req_field=None):
         if hex_ident:
             res = self.dbhandle.execute('select hex_ident, reg_id, call_sign, type_code, type_desc ' \
                                         'from aircraft where hex_ident=?', (hex_ident.upper(),)).fetchall()
             if len(res) == 0:
-                hex_ident, reg_id, call_sign, type_code, type_desc  = getAircraftDetailsFromWeb(hex_ident)
-                if hex_ident:
-                    self.addAircraft(hex_ident, reg_id, call_sign, type_code, type_desc )
-                    return [hex_ident, reg_id, call_sign, type_code, type_desc]
+                return self.addAircraft(hex_ident)
         elif call_sign:
-            res = self.dbhandle.execute('select hex_ident,  reg_id, call_sign, type_code, type_desc ' \
+            res = self.dbhandle.execute('select hex_ident, reg_id, call_sign, type_code, type_desc ' \
                                         'from aircraft where call_sign=?', (call_sign,)).fetchall()
         elif reg_id:
             res = self.dbhandle.execute('select hex_ident, reg_id, call_sign, type_code, type_desc ' \
@@ -221,7 +219,16 @@ class AircraftDB():
 
     def getRegId(self, hex_ident):
         res = self.dbhandle.execute('select reg_id from aircraft where hex_ident=?',(hex_ident,)).fetchone()
-        return res[0]
+        if res: 
+            return res[0]
+        else:
+            return None
+
+    def asDataframe(self):
+        res = self.dbhandle.execute('select * from aircraft').fetchall()
+        df = pd.DataFrame(res, columns=['hex_ident','reg_id','call_sign','type_code','type_desc'])
+        df = df.set_index('hex_ident')
+        return df
 
 ##################################################################################################
 #
@@ -283,33 +290,67 @@ class FlightDB():
         self.acdb.closeDatabase()
         return 
 
-    def addRouteDetails(self, reg_id):
+    def addRouteDetails(self, reg_id, call_sign=None):
         """
         Use the FlightData api to get the most recent flight details for the aircraft using
         its tail number / reg id. 
         A route may be flown by more than one aircraft, however the route callsign won't change. 
         So we store data using the callsign. 
         """
+
+        if call_sign:
+            res = self.dbhandle.execute('select origin, destination, origin_name, ' \
+                                        'dest_name from flights where call_sign=?', (call_sign,)).fetchone()
+            if res:
+                return res
+
+        # default return codes
+        origin = 'N'
+        origin_name = 'A'
+        destination = 'N'
+        dest_name = 'A'
+        callsign = None
+
+        # setup and call the FlightData API
         api = FlightData()
-        routelist = api.get_history_by_tail_number(reg_id)
+        routelist = []
+        if reg_id:
+            routelist = api.get_history_by_tail_number(reg_id)
+
+        # if reg_id was none, or the api call failed, routelist will be blank
         if routelist:
+            # not all values are guaranteed so we need to test each one
+            # select the live flight
             liveroute = [x for x in routelist if x['status']['live'] is  True]
             if liveroute:
-                origin = liveroute[0]['airport']['origin']['code']['iata']
-                destination = liveroute[0]['airport']['destination']['code']['iata']
-                try:
-                    origin_name = liveroute[0]['airport']['origin']['position']['region']['city']
-                    dest_name = liveroute[0]['airport']['destination']['position']['region']['city']
-                except Exception:
-                    origin_name = liveroute[0]['airport']['origin']['name']
-                    dest_name = liveroute[0]['airport']['destination']['name']
-                callsign = liveroute[0]['identification']['callsign']
-
-                self.addRoute(callsign, origin, destination, origin_name, dest_name)
-                return (origin, origin_name, destination, dest_name)
-        else:
-            print('call to api failed')
-        return None
+                origin_airport = liveroute[0]['airport']['origin']
+                if origin_airport != 'None':
+                    try:
+                        origin = liveroute[0]['airport']['origin']['code']['iata']
+                    except Exception:
+                        pass
+                    try:
+                        origin_name = liveroute[0]['airport']['origin']['position']['region']['city']
+                    except Exception:
+                        pass
+                dest_airport = liveroute[0]['airport']['destination']
+                if dest_airport != 'None':
+                    try:
+                        destination = liveroute[0]['airport']['destination']['code']['iata']
+                    except Exception:
+                        pass
+                    try:
+                        dest_name = liveroute[0]['airport']['destination']['position']['region']['city']
+                    except Exception:
+                        pass
+                if liveroute[0]['identification'] != 'None':
+                    try:
+                        callsign = liveroute[0]['identification']['callsign']
+                    except Exception:
+                        pass
+                if callsign:
+                    self.addRoute(callsign, origin, destination, origin_name, dest_name)
+        return (origin, destination, origin_name, dest_name)
 
     def addRoute(self, call_sign, origin, destination, origin_name, dest_name):
         """
@@ -330,6 +371,7 @@ class FlightDB():
         if res:
             return res
         else:
+            print('route not in database, finding it')
             reg_id = self.acdb.getRegId(hex_ident)
             res = self.addRouteDetails(reg_id)
             return res
@@ -350,6 +392,14 @@ class FlightDB():
             return retval
         else:
             return None
+
+    def asDataframe(self):
+        res = self.dbhandle.execute('select * from flights').fetchall()
+        flds = ['call_sign','origin','destination','origin_name','dest_name']
+        df = pd.DataFrame(res, columns=flds)
+        df = df.set_index('call_sign')
+        return df
+
 
 if __name__ == '__main__':
 

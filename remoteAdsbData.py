@@ -9,7 +9,7 @@ import numpy as np
 from time import sleep
 import logging
 
-from adsbDatabases import SBSMessageDB
+from adsbDatabases import SBSMessageDB, AircraftDB, FlightDB
 from utils import getConfig, setupLogging, degreesToCardinal
 
 adsblog = logging.getLogger("remoteadsb")
@@ -19,7 +19,7 @@ adsblog.setLevel(logging.INFO)
 EARTHDIA = 40000
 
 
-def getNearby(lat, lon, dist, datadir, when=None, lookback=10):
+def getNearby(lat, lon, dist, datadir, when=None, lookback=10, maxrows=25):
     if not when:
         when = datetime.datetime.now(tz=datetime.timezone.utc)
         dtstr = datetime.datetime.now(tz=datetime.timezone.utc).strftime('%Y%m%d')
@@ -67,6 +67,56 @@ def getNearby(lat, lon, dist, datadir, when=None, lookback=10):
         resdf['last_upd'] = [datetime.datetime.fromtimestamp(x) for x in resdf.dt_logged]
         resdf = resdf.drop(columns=['date_message_logged','time_message_logged'])
         resdf = resdf.sort_values(by=['last_upd'], ascending=True)
+
+        resdf = resdf.head(maxrows)
+
+
+        # merge in the aircraft type and registration
+        df = resdf.set_index('hex_ident')
+        df = df.drop(columns=['aircraft_id'])
+
+        acdb = AircraftDB(datadir)
+        acdf = acdb.asDataframe()
+        df = df.join(acdf, suffixes=['','_r'])
+
+        df = df.drop(columns=['call_sign_r', 'type_code', 'flight_id'])
+        df = df.reset_index()
+
+        na_typ = df[df.reg_id.isna()]
+        for hex_ident in na_typ.hex_ident:
+            res = acdb.addAircraft(hex_ident)
+            if res:
+                idx = df.index[df.hex_ident == hex_ident]
+                df.loc[idx, 'reg_id'] = res[1]
+                df.loc[idx, 'type_desc'] = res[4]
+
+        acdb.closeDatabase()
+
+        # merge in the route information where available
+        df = df.set_index('call_sign')
+        fldb = FlightDB(datadir)
+        fldf = fldb.asDataframe()
+        df = df.join(fldf, suffixes=['','_r'])
+        df = df.reset_index()
+
+        # fill in some blanks
+        df['vertical_rate'] = df.vertical_rate.fillna(0)
+        df['ground_speed'] = df.ground_speed.fillna(0)
+        df['altitude'] = df.altitude.fillna(0)
+
+        na_origins = df[df.origin.isna()]
+        for reg_id, call_sign in zip(na_origins.reg_id,na_origins.call_sign):
+            res = fldb.addRouteDetails(reg_id, call_sign)
+            if res:
+                idx = df.index[df.call_sign==call_sign]
+                df.loc[idx, 'origin'] = res[0]
+                df.loc[idx, 'destination'] = res[1]
+                df.loc[idx, 'origin_name'] = res[2]
+                df.loc[idx, 'dest_name'] = res[3]
+
+        fldb.closeDatabase()
+        resdf = df 
+
     return resdf
 
     
