@@ -163,7 +163,7 @@ class AircraftDB():
             hex_ident, reg_id, call_sign, type_code, type_desc = getAircraftDetailsFromWeb(hex_ident)
         for retry in range(10):
             try:
-                self.dbhandle.execute('insert into aircraft values (?,?,?,?,?)', 
+                self.dbhandle.execute('insert or replace into aircraft values (?,?,?,?,?)', 
                                     (hex_ident.upper(), reg_id, call_sign, type_code, type_desc))
                 self._commitDatabase()
                 return [hex_ident.upper(), reg_id, call_sign, type_code, type_desc]
