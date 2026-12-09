@@ -13,8 +13,8 @@ import pandas as pd
 from math import isnan
 
 from remoteAdsbData import getNearby
-from adsbDatabases import AircraftDB
-from utils import getConfig, setupLogging, degreesToCardinal
+from adsbDatabases import AircraftDB, FlightDB
+from utils import getConfig, setupLogging, degreesToCardinal, distanceBetween, bearingTo
 
 adsblog = logging.getLogger("localadsb")
 
@@ -74,24 +74,29 @@ def getLatestData(jsondir='/run/dump1090-fa', reporttime=None, lookback=600):
                 
 
     df = pd.DataFrame.from_dict(reported, orient='index')
-    df = df.dropna(subset=['call_sign', 'dt_logged'])
+    if len(df) > 0:
+        if 'call_sign' in df and 'dt_logged' in df:
+            df = df.dropna(subset=['call_sign', 'dt_logged'])
 
-    # rename the columns to match the ADSB data from adsbhub
-    mapper = {'lat':'latitude', 'lon':'longitude', 'gs':'ground_speed', 'alt_geom':'altitude', 'geom_rate':'vertical_rate'}
-    df = df.rename(columns=mapper)
-    df = df.reset_index()
-    df = df.rename(columns={'index':'hex_ident'})
-    # add a lastupd in datetime format
-    df['last_upd'] = [datetime.datetime.fromtimestamp(x) for x in df.dt_logged]
-    df = df.sort_values(by=['last_upd'], ascending=True)
+        # rename the columns to match the ADSB data from adsbhub
+        mapper = {'lat':'latitude', 'lon':'longitude', 'gs':'ground_speed', 'alt_geom':'altitude', 'geom_rate':'vertical_rate'}
+        df = df.rename(columns=mapper)
+        df = df.reset_index()
+        df = df.rename(columns={'index':'hex_ident'})
+        
+        # add a lastupd in datetime format
+        if 'dt_logged' in df:
+            df['last_upd'] = [datetime.datetime.fromtimestamp(x) for x in df.dt_logged]
+            df = df.sort_values(by=['last_upd'], ascending=True)
 
-    return df
+        return df
+    else:
+        return None
 
 
 if __name__ == '__main__':
 
     datadir, logdir, lookback, lat, lon, dist, jsondir, _, _ = getConfig()
-    aircraftdb = AircraftDB(datadir)
 
     os.makedirs(datadir, exist_ok=True)    
     os.makedirs(logdir, exist_ok=True)    
@@ -101,13 +106,34 @@ if __name__ == '__main__':
 
     res1 = getNearby(lat, lon, dist, datadir)
     res2 = getLatestData(jsondir)
-    combi = pd.concat([res1, res2])
-    sorteddata = combi.sort_values(by=['hex_ident', 'dt_logged'], ascending=False)
-    mergeddata = sorteddata.drop_duplicates(subset=['hex_ident'], keep='first')
-    mergeddata['aircraft_id'] = [aircraftdb.getAircraftType(x) for x in mergeddata.hex_ident]
-    #mergeddata = mergeddata.drop(columns=['hex_ident'])
-    mergeddata = mergeddata.set_index('call_sign')
-    mergeddata = mergeddata.sort_values(by=['dt_logged'], ascending=False)
+    if len(res2) > 0  and len(res1) > 0:
+        combi = pd.concat([res1, res2])
+    elif len(res2) > 0:
+        combi = res2
+    else:
+        combi = res1
 
-    print(mergeddata)
+    if len(combi) > 0: 
+        sorteddata = combi.sort_values(by=['hex_ident', 'dt_logged'], ascending=False)
+        mergeddata = sorteddata.drop_duplicates(subset=['hex_ident'], keep='first')
+        aircraftdb = AircraftDB(datadir)
+        mergeddata['aircraft_id'] = [aircraftdb.getAircraftType(x) for x in mergeddata.hex_ident]
+        aircraftdb.closeDatabase()
+
+        # set the origin and dest
+        flightdb = FlightDB(datadir)
+        mergeddata['from'] = [flightdb.getOrigin(x, y) for x,y in zip(mergeddata.call_sign,mergeddata.hex_ident)]
+        mergeddata['to'] = [flightdb.getDestination(x, y) for x,y in zip(mergeddata.call_sign,mergeddata.hex_ident)]
+        flightdb.closeDatabase()
+
+        observer = (lat, lon)
+        mergeddata['dist'] = [distanceBetween(observer, (float(x),float(y))) for x,y in zip(mergeddata.latitude,mergeddata.longitude)]
+        mergeddata['bearing'] = [bearingTo(observer, (float(x),float(y))) for x,y in zip(mergeddata.latitude,mergeddata.longitude)]
+
+        mergeddata = mergeddata.set_index('call_sign')
+        mergeddata = mergeddata.sort_values(by=['dt_logged'], ascending=False)
+
+        print(mergeddata)
+    else:
+        print('nothing to display')
     adsblog.info('....done')

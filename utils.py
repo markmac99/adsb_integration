@@ -8,6 +8,9 @@ import logging.handlers
 import os
 import sys
 import configparser
+import math
+import numpy
+
 
 adsblog = logging.getLogger("remoteadsb")
 adsblog.setLevel(logging.INFO)
@@ -31,6 +34,7 @@ def setupLogging(logdir, logprefix):
     ch.setFormatter(formatter)
     adsblog.addHandler(ch)
     return 
+
 
 def getConfig(cfgfile=None):
     cfg = configparser.ConfigParser()
@@ -57,8 +61,38 @@ def getConfig(cfgfile=None):
 
     return datadir, logdir, lookback, lat, lon, dist, jsondir, hostname, port
 
+
 def degreesToCardinal(d):
     dirs = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
             "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
     ix = int((d + 11.25)/22.5)
     return dirs[ix % 16]
+
+
+def distanceBetween(origin, destination):
+    lat1, lon1 = origin
+    lat2, lon2 = destination
+    radius = 6371 # km
+
+    dlat = math.radians(lat2-lat1)
+    dlon = math.radians(lon2-lon1)
+    a = math.sin(dlat/2) * math.sin(dlat/2) + math.cos(math.radians(lat1)) \
+        * math.cos(math.radians(lat2)) * math.sin(dlon/2) * math.sin(dlon/2)
+    c = 2 * math.atan2(math.sqrt(a), math.sqrt(1-a))
+    d = radius * c
+
+    return round(d,1)
+
+
+def bearingTo(origin, destination):
+    lat1, lon1 = origin
+    lat2, lon2 = destination
+
+    dLon = (lon2 - lon1)
+    x = math.cos(math.radians(lat2)) * math.sin(math.radians(dLon))
+    y = math.cos(math.radians(lat1)) * math.sin(math.radians(lat2)) - math.sin(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.cos(math.radians(dLon))
+    brng = numpy.arctan2(x,y)
+    brng = numpy.degrees(brng)
+    if brng < 0: 
+        brng = 360 + brng
+    return degreesToCardinal(float(brng))

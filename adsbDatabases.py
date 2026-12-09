@@ -7,9 +7,7 @@ import os
 from time import sleep
 import requests
 from bs4 import BeautifulSoup
-
-#from utils import getConfig, setupLogging
-
+from pyflightdata import FlightData
 
 def getAircraftDetailsFromWeb(hex_ident):
     """
@@ -17,7 +15,7 @@ def getAircraftDetailsFromWeb(hex_ident):
     given its ICAO code (hex_ident)
     """
 
-    remoteurl = f'https://blackswan.ch/?q={hex_ident}'
+    remoteurl = f'https://blackswan.ch/?q={hex_ident:>06s}'
 
     res = requests.get(remoteurl)
     if res.status_code == 200:
@@ -37,6 +35,75 @@ def getAircraftDetailsFromWeb(hex_ident):
         return [ret_hexid, reg_id, call, type_id, type_desc]
     else:
         return None
+
+##################################################################################################
+#
+#
+#
+##################################################################################################
+
+class SBSMessageDB():
+    """
+    A class to encapsulate a database to store SBS messages from adsbhub.com
+    """
+
+    def __init__(self, db_path, db_name='sbsmessages.db',verbose=False):
+        """
+        Create a database instance
+
+        Parameters:
+        db_path         : path to the location of the database
+        db_name         : name to use, default sbsmessages.db
+
+        """
+        self.db_path = db_path
+        self.db_name = db_name
+        db_full_name = os.path.join(db_path, f'{db_name}')
+        if verbose:
+            print(f'opening database {db_full_name}')
+        con = sqlite3.connect(db_full_name)
+        self.dbhandle = con
+        sbs_field_list = ['message_type', 'transmission_type', 'session_id', 'aircraft_id',
+                      'hex_ident', 'flight_id', 'date_message_generated',
+                      'time_message_generated', 'date_message_logged', 'time_message_logged',
+                      'call_sign', 'altitude', 'ground_speed', 'track', 'latitude',
+                      'longitude', 'vertical_rate', 'squawk', 'alert_squawk_change',
+                      'emergency', 'spi_ident', 'ss_on_ground']
+
+        con.execute('pragma journal_mode=wal')
+
+        fldlist = ' VARCHAR,'.join(sbs_field_list)
+
+        con.execute(f'CREATE TABLE if not exists sbsmessages({fldlist})')
+        self._commitDatabase()
+
+    def _commitDatabase(self):
+        """
+        Commit the db. This function exists so we can do lazy writes
+        """
+        self.dbhandle.commit()
+        try:
+            self.dbhandle.execute('pragma wal_checkpoint(TRUNCATE)')
+        except Exception:
+            self.dbhandle.execute('pragma wal_checkpoint(PASSIVE)')
+        return 
+
+    def closeDatabase(self):
+        """
+        Close the database, making sure we commit any pending updates
+        """
+
+        if self.dbhandle:
+            self._commitDatabase()
+            self.dbhandle.close()
+            self.dbhandle = None
+        return 
+
+##################################################################################################
+#
+#
+#
+##################################################################################################
 
 class AircraftDB():
     """
@@ -152,64 +219,15 @@ class AircraftDB():
         self.dbhandle.execute('update aircraft set call_sign=? where hex_ident=?',(call_sign, hex_ident))
         self._commitDatabase()
 
+    def getRegId(self, hex_ident):
+        res = self.dbhandle.execute('select reg_id from aircraft where hex_ident=?',(hex_ident,)).fetchone()
+        return res[0]
 
-class SBSMessageDB():
-    """
-    A class to encapsulate a database to store SBS messages from adsbhub.com
-    """
-
-    def __init__(self, db_path, db_name='sbsmessages.db',verbose=False):
-        """
-        Create a database instance
-
-        Parameters:
-        db_path         : path to the location of the database
-        db_name         : name to use, default sbsmessages.db
-
-        """
-        self.db_path = db_path
-        self.db_name = db_name
-        db_full_name = os.path.join(db_path, f'{db_name}')
-        if verbose:
-            print(f'opening database {db_full_name}')
-        con = sqlite3.connect(db_full_name)
-        self.dbhandle = con
-        sbs_field_list = ['message_type', 'transmission_type', 'session_id', 'aircraft_id',
-                      'hex_ident', 'flight_id', 'date_message_generated',
-                      'time_message_generated', 'date_message_logged', 'time_message_logged',
-                      'call_sign', 'altitude', 'ground_speed', 'track', 'latitude',
-                      'longitude', 'vertical_rate', 'squawk', 'alert_squawk_change',
-                      'emergency', 'spi_ident', 'ss_on_ground']
-
-        con.execute('pragma journal_mode=wal')
-
-        fldlist = ' VARCHAR,'.join(sbs_field_list)
-
-        con.execute(f'CREATE TABLE if not exists sbsmessages({fldlist})')
-        self._commitDatabase()
-
-    def _commitDatabase(self):
-        """
-        Commit the db. This function exists so we can do lazy writes
-        """
-        self.dbhandle.commit()
-        try:
-            self.dbhandle.execute('pragma wal_checkpoint(TRUNCATE)')
-        except Exception:
-            self.dbhandle.execute('pragma wal_checkpoint(PASSIVE)')
-        return 
-
-    def closeDatabase(self):
-        """
-        Close the database, making sure we commit any pending updates
-        """
-
-        if self.dbhandle:
-            self._commitDatabase()
-            self.dbhandle.close()
-            self.dbhandle = None
-        return 
-
+##################################################################################################
+#
+#
+#
+##################################################################################################
 
 class FlightDB():
     """
@@ -234,7 +252,9 @@ class FlightDB():
         self.dbhandle = con
         con.execute('pragma journal_mode=wal')
 
-        flds = ['call_sign','origin','destination']
+        self.acdb = AircraftDB(db_path)
+
+        flds = ['call_sign','origin','destination','origin_name','dest_name']
         fldlist = ' VARCHAR,'.join(flds) + ' VARCHAR'
 
         con.execute(f'CREATE TABLE if not exists flights({fldlist})')
@@ -260,21 +280,76 @@ class FlightDB():
             self._commitDatabase()
             self.dbhandle.close()
             self.dbhandle = None
+        self.acdb.closeDatabase()
         return 
 
-    def getOrigin(self, call_sign):
-        res = self.dbhandle.execute('select origin from flights where call_sign=?', (call_sign,)).fetchone()
-        if res:
-            return res[0]
-        else:
-            return ''
+    def addRouteDetails(self, reg_id):
+        """
+        Use the FlightData api to get the most recent flight details for the aircraft using
+        its tail number / reg id. 
+        A route may be flown by more than one aircraft, however the route callsign won't change. 
+        So we store data using the callsign. 
+        """
+        api = FlightData()
+        routelist = api.get_history_by_tail_number(reg_id)
+        if routelist:
+            liveroute = [x for x in routelist if x['status']['live'] is  True]
+            if liveroute:
+                origin = liveroute[0]['airport']['origin']['code']['iata']
+                destination = liveroute[0]['airport']['destination']['code']['iata']
+                try:
+                    origin_name = liveroute[0]['airport']['origin']['position']['region']['city']
+                    dest_name = liveroute[0]['airport']['destination']['position']['region']['city']
+                except Exception:
+                    origin_name = liveroute[0]['airport']['origin']['name']
+                    dest_name = liveroute[0]['airport']['destination']['name']
+                callsign = liveroute[0]['identification']['callsign']
 
-    def getDestination(self, call_sign):
-        res = self.dbhandle.execute('select destination from flights where call_sign=?', (call_sign,)).fetchone()
-        if res:
-            return res[0]
+                self.addRoute(callsign, origin, destination, origin_name, dest_name)
+                return (origin, origin_name, destination, dest_name)
         else:
-            return ''
+            print('call to api failed')
+        return None
+
+    def addRoute(self, call_sign, origin, destination, origin_name, dest_name):
+        """
+        Add a route to the database, assuming we know the details already
+        """
+        res = self.dbhandle.execute('insert or replace into flights values(?,?,?,?,?)',
+                                     (call_sign, origin, destination, origin_name, dest_name,))
+        self._commitDatabase()
+        return res.fetchone()
+
+    def getRoute(self, call_sign, hex_ident):
+        """
+        Get route details given a callsign. If this fails, use the reg_id to find the route
+        details from the FlightData API
+        """
+        res = self.dbhandle.execute('select origin, destination, origin_name, dest_name from flights where call_sign=?', 
+                                    (call_sign,)).fetchone()
+        if res:
+            return res
+        else:
+            reg_id = self.acdb.getRegId(hex_ident)
+            res = self.addRouteDetails(reg_id)
+            return res
+
+    def getOrigin(self, call_sign, hex_ident, fullname=False):
+        res = self.getRoute(call_sign, hex_ident)
+        if res:
+            retval = f'{res[0]}/{res[2]}' if fullname else res[0]
+            return retval
+        else:
+            return None
+
+    def getDestination(self, call_sign, hex_ident, fullname=False):
+
+        res = self.getRoute(call_sign, hex_ident)
+        if res:
+            retval = f'{res[1]}/{res[3]}' if fullname else res[1]
+            return retval
+        else:
+            return None
 
 if __name__ == '__main__':
 

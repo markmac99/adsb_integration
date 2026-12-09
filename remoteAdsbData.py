@@ -58,10 +58,11 @@ def getNearby(lat, lon, dist, datadir, when=None, lookback=10):
             testtime = when - datetime.timedelta(minutes=i)
             resdf = filtdf[filtdf.dt_logged > testtime.timestamp()]
             if len(resdf) > 0:
-                print('got some data')
+                print('got some data from adsbhub')
                 break
             i = i+1
-        resdf.dropna(subset=['call_sign','dt_logged'])
+        if 'call_sign' in resdf and 'dt_logged' in resdf:
+            resdf = resdf.dropna(subset=['call_sign', 'dt_logged'])
         resdf['track'] = [degreesToCardinal(float(x)) for x in resdf.track]
         resdf['last_upd'] = [datetime.datetime.fromtimestamp(x) for x in resdf.dt_logged]
         resdf = resdf.drop(columns=['date_message_logged','time_message_logged'])
