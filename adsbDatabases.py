@@ -9,6 +9,9 @@ import requests
 from bs4 import BeautifulSoup
 from pyflightdata import FlightData
 import pandas as pd
+import argparse
+
+from utils import getConfig
 
 def getAircraftDetailsFromWeb(hex_ident):
     """
@@ -205,9 +208,15 @@ class AircraftDB():
         else: 
             return ''
 
-    def updateAircraftDesc(self, hex_ident, type_desc):
-        self.dbhandle.execute('update aircraft set type_desc=? where hex_ident=?',(type_desc, hex_ident))
+    def updateAircraftDesc(self, type_desc, call_sign=None, reg_id=None, hex_ident=None):
+        if call_sign:
+            self.dbhandle.execute('update aircraft set type_desc=? where call_sign=?',(type_desc, call_sign,))
+        elif reg_id:
+            self.dbhandle.execute('update aircraft set type_desc=? where reg_id=?',(type_desc, reg_id,))
+        elif hex_ident:
+            self.dbhandle.execute('update aircraft set type_desc=? where hex_ident=?',(type_desc, hex_ident,))
         self._commitDatabase()
+        return 
 
     def updateAircraftReg(self, hex_ident, reg_id):
         self.dbhandle.execute('update aircraft set reg_id=? where hex_ident=?',(reg_id, hex_ident))
@@ -402,13 +411,55 @@ class FlightDB():
 
 
 if __name__ == '__main__':
+    
+    datadir, logdir, lookback, lat, lon, dist, jsondir, _, _ = getConfig()
 
-    db = AircraftDB('.')
-    db.addAircraft('4008B1','G-EUPP','BA755','A319','Airbus A319-111')
+    arg_parser = argparse.ArgumentParser(description="Maintain databases.")
 
-    res = db.getAircraft(hex_ident='4008B1')
-    print(res)
-    res = db.getAircraft(call_sign='BAW755')
-    print(res)
-    res = db.getAircraft(reg_id='G-EUPP')
-    print(res)
+    arg_parser.add_argument('action', metavar='action', type=str,
+        help='Action to take.')
+
+    arg_parser.add_argument( '-c', '--call_sign', metavar='call_sign', type=str,
+        help="Callsign of the flight")
+
+    arg_parser.add_argument( '-r', '--reg_id', metavar='reg_id', type=str,
+        help="Reg ID / tail code of the aircraft")
+    
+    arg_parser.add_argument( '-x', '--hex_ident', metavar='hex_ident', type=str,
+        help="Hex Ident of the aircraft")
+
+    arg_parser.add_argument( '-d', '--type_desc',  metavar='type_desc', type=str,
+        help="Type of the aircraft")
+
+    arg_parser.add_argument( '-db', '--database',  metavar='type_desc', type=str,
+        help="Type of the aircraft")
+    
+    cml_args = arg_parser.parse_args()
+
+    action = cml_args.action.upper()
+
+    if action == 'MAINT':
+        if cml_args.type_desc:
+            db = AircraftDB(os.path.expanduser(datadir))
+            if cml_args.call_sign:
+                print(f'setting type to "{cml_args.type_desc}" with call_sign {cml_args.call_sign}')
+                db.updateAircraftDesc(cml_args.type_desc, call_sign=cml_args.call_sign)
+            elif cml_args.reg_id:
+                print(f'setting type to "{cml_args.type_desc}" with reg_id {cml_args.reg_id}')
+                db.updateAircraftDesc(cml_args.type_desc, reg_id=cml_args.reg_id)
+            elif cml_args.hex_ident:
+                print(f'setting type to "{cml_args.type_desc}" with hex_ident {cml_args.hex_ident}')
+                db.updateAircraftDesc(cml_args.type_desc, hex_ident=cml_args.hex_ident)
+            db.closeDatabase()
+    elif action == 'CHECK':
+        if cml_args.database and cml_args.database == 'aircraft':
+            db = AircraftDB(os.path.expanduser(datadir))
+            res = db.dbhandle.execute("select * from aircraft where type_desc='-' or type_desc=''").fetchall()
+            df = pd.DataFrame(res, columns=['hex_ident', 'reg_id', 'call_sign', 'type_code', 'type_desc'])
+            df1 = df[df.call_sign!='']
+            df2 = df[df.reg_id!='']
+            df = pd.concat([df1,df2])
+            df = df.drop_duplicates()
+            print(df)
+            db.closeDatabase()
+

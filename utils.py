@@ -9,7 +9,7 @@ import os
 import sys
 import configparser
 import math
-import numpy
+import numpy as np
 
 
 adsblog = logging.getLogger("remoteadsb")
@@ -63,6 +63,8 @@ def getConfig(cfgfile=None):
 
 
 def degreesToCardinal(d):
+    if np.isnan(d):
+        return 'N/A'
     dirs = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
             "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
     ix = int((d + 11.25)/22.5)
@@ -73,6 +75,9 @@ def distanceBetween(origin, destination):
     lat1, lon1 = origin
     lat2, lon2 = destination
     radius = 6371 # km
+
+    if np.isnan(lat1) or np.isnan(lat2) or np.isnan(lon1) or np.isnan(lon2):
+        return 0
 
     dlat = math.radians(lat2-lat1)
     dlon = math.radians(lon2-lon1)
@@ -88,11 +93,14 @@ def bearingTo(origin, destination):
     lat1, lon1 = origin
     lat2, lon2 = destination
 
+    if np.isnan(lat1) or np.isnan(lat2) or np.isnan(lon1) or np.isnan(lon2):
+        return 'N/A'
+    
     dLon = (lon2 - lon1)
     x = math.cos(math.radians(lat2)) * math.sin(math.radians(dLon))
     y = math.cos(math.radians(lat1)) * math.sin(math.radians(lat2)) - math.sin(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.cos(math.radians(dLon))
-    brng = numpy.arctan2(x,y)
-    brng = numpy.degrees(brng)
+    brng = np.arctan2(x,y)
+    brng = np.degrees(brng)
     if brng < 0: 
         brng = 360 + brng
     return degreesToCardinal(float(brng))

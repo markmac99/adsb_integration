@@ -63,6 +63,7 @@ def getNearby(lat, lon, dist, datadir, when=None, lookback=10, maxrows=25):
             i = i+1
         if 'call_sign' in resdf and 'dt_logged' in resdf:
             resdf = resdf.dropna(subset=['call_sign', 'dt_logged'])
+        resdf['hex_ident'] = [f'{x:>06s}' for x in resdf.hex_ident]
         resdf['track'] = [degreesToCardinal(float(x)) for x in resdf.track]
         resdf['last_upd'] = [datetime.datetime.fromtimestamp(x) for x in resdf.dt_logged]
         resdf = resdf.drop(columns=['date_message_logged','time_message_logged'])

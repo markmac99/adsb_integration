@@ -119,9 +119,18 @@ def getLatestData(dbpath, jsondir='/run/dump1090-fa', reporttime=None, lookback=
         df = df.reset_index()
 
         # fill in some blanks
-        df['vertical_rate'] = df.vertical_rate.fillna(0)
-        df['ground_speed'] = df.ground_speed.fillna(0)
-        df['altitude'] = df.altitude.fillna(0)
+        if 'vertical_rate' in df:
+            df['vertical_rate'] = df.vertical_rate.fillna(0)
+        else:
+            df['vertical_rate'] = [0]*len(df)
+        if 'ground_speed' in df:
+            df['ground_speed'] = df.ground_speed.fillna(0)
+        else:
+            df['ground_speed'] = [0]*len(df)
+        if 'altitude' in df:
+            df['altitude'] = df.altitude.fillna(0)
+        else:
+            df['altitude'] = [0]*len(df)
 
         na_origins = df[df.origin.isna()]
         for reg_id, call_sign in zip(na_origins.reg_id,na_origins.call_sign):
@@ -134,7 +143,6 @@ def getLatestData(dbpath, jsondir='/run/dump1090-fa', reporttime=None, lookback=
                 df.loc[idx, 'dest_name'] = res[3]
 
         fldb.closeDatabase()
-        #df = df.drop(columns = ['level_0', 'index', 'hex_ident_r', 'call_sign_r'])
 
         return df
     else:
