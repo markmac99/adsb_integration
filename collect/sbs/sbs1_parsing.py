@@ -11,7 +11,8 @@ import threading
 import pandas as pd
 import logging
 import logging.handlers
-import time
+from time import sleep
+import datetime
 import socket
 from threading import Timer
 
@@ -66,7 +67,6 @@ class SBS1Parser(object):
     def __init__(self, file_name, dbdir):
         self.lock = threading.Lock()
         self.file_name = file_name
-        #self.df = pd.DataFrame(columns=SBS1Parser.FIELDS)
         self.last_seen_icao = None
         self.current_entry = None
         self.file_append_process = None
@@ -87,7 +87,6 @@ class SBS1Parser(object):
                         msg_df = current_df.to_frame().T
                         if len(msg_df) > 0:
                             msg_df.to_sql('sbsmessages', self.db.dbhandle, if_exists='append', index=False)
-                        #self.df = pd.concat([self.df, msg_df], ignore_index=True)
                 # Regardless, create a new entry for the new ICAO
                 self.current_entry = TransmissionMsgEntry(entry)
             else:
@@ -101,42 +100,9 @@ class SBS1Parser(object):
         rows = db.dbhandle.execute('select count(hex_ident) from sbsmessages').fetchone()
         db.closeDatabase()
         dbsize = os.path.getsize(os.path.join(self.dbdir, 'sbsmessages.db'))/1024/1024
-        print(f"Processed {rows} rows, ~{dbsize:.2f} MB on disk")
         adsblog.info(f"Processed {rows} rows, ~{dbsize:.2f} MB on disk")
 
-    class WriteSBS1(threading.Thread):
-        """
-        Inner threading class to do file I/O in parallel
-        """
-        # TODO do this with the multiprocessing module for true parallel processing
-        def __init__(self, lock, parser):
-            super().__init__()
-            self.lock = lock
-            self.parser = parser
-
-        def run(self):
-            start_time = time.time()
-            with self.lock:
-                # Coerce data types
-                for i, col in enumerate(self.parser.df.columns):
-                    self.parser.df[col] = self.parser.df[col].astype(SBS1Parser.DTYPES[i])
-                # Save the data
-                retries = 0
-                while retries < 20:
-                    try:
-                        with pd.HDFStore(self.parser.file_name) as hdf:
-                            hdf.put('/data/formatted', self.parser.df, format='table', data_columns=True)
-                            print("Saved data in {:.2f} ms".format(time.time() - start_time))
-                            adsblog.info("Saved data in {:.2f} ms".format(time.time() - start_time))
-                            break
-                    except Exception:
-                        time.sleep(1)
-                        retries +=1
-
-    def save_data(self):
-        self.WriteSBS1(self.lock, self).start()
-
-
+##################################################################
 def start(dump_path, dbdir, hostname, port):
     # some initial settings
     server_ip = hostname
@@ -144,18 +110,23 @@ def start(dump_path, dbdir, hostname, port):
     buffer_size = 8192
     current_mb_amount = 0.0
     status_interval_s = 15
-    save_interval_s = 30
+    froze_check_interval = 60 # seconds between checks to see if the feed stopped
+    row_count = 0
 
     parser = SBS1Parser(dump_path, dbdir=dbdir)
     leftover = []
 
-    # Set up timer interrupts for status announcing and data saving
+    # Set up timer interrupts for status announcing 
     status_timer = RepeatedTimer(status_interval_s, parser.print_memory_usage)
-    #save_timer = RepeatedTimer(save_interval_s, parser.save_data)
     status_timer.start()
-    #save_timer.start()
+
+    # initialise the row count
+    db = SBSMessageDB(dbdir)
+    row_count = db.dbhandle.execute('select count(hex_ident) from sbsmessages').fetchone()
+    db.closeDatabase()
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        start_time = datetime.datetime.now(datetime.timezone.utc).timestamp()
         s.connect((server_ip, server_port))
         while True:
             # Decode new UTF-8 data
@@ -171,8 +142,19 @@ def start(dump_path, dbdir, hostname, port):
                     parser.process(d)
                 else:
                     leftover = d
+            curr_time = datetime.datetime.now(datetime.timezone.utc).timestamp()
+
+            # check if the feed blocked, and if so, close and reopen the socket
+            if curr_time - start_time > froze_check_interval:
+                db = SBSMessageDB(dbdir)
+                rows = db.dbhandle.execute('select count(hex_ident) from sbsmessages').fetchone()
+                db.closeDatabase()
+                if rows <= row_count:
+                    adsblog.warning('feed froze, reconnecting socket')
+                    s.close()
+                    sleep(10)
+                    s.connect((server_ip, server_port))
+                row_count = rows
 
     status_timer.cancel()
-    #save_timer.cancel()
-    #parser.save_data()
     parser.db.closeDatabase()
