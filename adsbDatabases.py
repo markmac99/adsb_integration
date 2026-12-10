@@ -135,6 +135,8 @@ class AircraftDB():
                     'reg_id VARCHAR, call_sign VARCHAR, type_code VARCHAR, type_desc VARCHAR)')
         self._commitDatabase()
 
+        self.checkForMissingTypes()
+
     def _commitDatabase(self):
         """
         Commit the db. This function exists so we can do lazy writes
@@ -155,6 +157,21 @@ class AircraftDB():
             self._commitDatabase()
             self.dbhandle.close()
             self.dbhandle = None
+        return 
+
+    def checkForMissingTypes(self):
+        res = self.dbhandle.execute("select hex_ident, type_code from aircraft where " \
+                            "(type_desc='' or type_desc='-') and type_code <>'-' and type_code <> ''").fetchall()
+        if res:
+            for rw in res:
+                hex_ident = rw[0]
+                type_code = rw[1]
+                matches=self.dbhandle.execute("select type_desc from aircraft where " \
+                                "type_code=? and type_desc !='' and type_desc != '-'",
+                                (type_code,)).fetchone()
+                if matches:
+                    self.dbhandle.execute('update aircraft set type_desc=? where hex_ident=?',
+                            (matches[0], hex_ident,))
         return 
 
     def addAircraft(self, hex_ident, reg_id=None, call_sign=None, type_code=None, type_desc=None):
