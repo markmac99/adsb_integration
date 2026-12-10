@@ -161,14 +161,14 @@ if __name__ == '__main__':
 
     res1 = getNearby(lat, lon, dist, datadir)
     res2 = getLatestData(datadir, jsondir)
-    if len(res2) > 0  and len(res1) > 0:
+    if res2 is not None and res1 is not None:
         combi = pd.concat([res1, res2])
-    elif len(res2) > 0:
+    elif res2 is not None:
         combi = res2
     else:
         combi = res1
 
-    if len(combi) > 0: 
+    if combi is not None and len(combi) > 0:
         sorteddata = combi.sort_values(by=['hex_ident', 'dt_logged'], ascending=False)
         mergeddata = sorteddata.drop_duplicates(subset=['hex_ident'], keep='first')
 
