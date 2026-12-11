@@ -30,6 +30,8 @@
     - {src: '{{srcdir}}/latestAdsbData.sh', dest: '{{destdir}}/', mode: '744', backup: yes }
     - {src: '{{srcdir}}/getStats.sh', dest: '{{destdir}}/', mode: '744', backup: yes }
     - {src: '{{srcdir}}/dailyCleardown.sh', dest: '{{destdir}}/', mode: '744', backup: yes }
+    - {src: '{{srcdir}}/checkFeed.sh', dest: '{{destdir}}/', mode: '744', backup: yes }
+    - {src: '{{srcdir}}/maintenance.sh', dest: '{{destdir}}/', mode: '744', backup: yes }
     #
     # the python Requirements file
     - {src: '{{srcdir}}/requirements.txt', dest: '{{destdir}}/', mode: '754', backup: yes }
