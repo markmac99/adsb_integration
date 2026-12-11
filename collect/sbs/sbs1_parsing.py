@@ -111,7 +111,6 @@ def start(dump_path, dbdir, hostname, port):
     current_mb_amount = 0.0
     status_interval_s = 15
     froze_check_interval = 60 # seconds between checks to see if the feed stopped
-    row_count = 0
 
     parser = SBS1Parser(dump_path, dbdir=dbdir)
     leftover = []
@@ -119,11 +118,6 @@ def start(dump_path, dbdir, hostname, port):
     # Set up timer interrupts for status announcing 
     status_timer = RepeatedTimer(status_interval_s, parser.print_memory_usage)
     status_timer.start()
-
-    # initialise the row count
-    db = SBSMessageDB(dbdir)
-    row_count = db.dbhandle.execute('select count(hex_ident) from sbsmessages').fetchone()
-    db.closeDatabase()
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         start_time = datetime.datetime.now(datetime.timezone.utc).timestamp()
@@ -142,19 +136,6 @@ def start(dump_path, dbdir, hostname, port):
                     parser.process(d)
                 else:
                     leftover = d
-            curr_time = datetime.datetime.now(datetime.timezone.utc).timestamp()
-
-            # check if the feed blocked, and if so, close and reopen the socket
-            if curr_time - start_time > froze_check_interval:
-                db = SBSMessageDB(dbdir)
-                rows = db.dbhandle.execute('select count(hex_ident) from sbsmessages').fetchone()
-                db.closeDatabase()
-                if rows <= row_count:
-                    adsblog.warning('feed froze, reconnecting socket')
-                    s.close()
-                    sleep(10)
-                    s.connect((server_ip, server_port))
-                row_count = rows
 
     status_timer.cancel()
     parser.db.closeDatabase()

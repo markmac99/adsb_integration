@@ -13,7 +13,32 @@ import argparse
 
 from utils import getConfig
 
-def getAircraftDetailsFromWeb(hex_ident):
+
+def getDetsFromAirFramesOrg(reg_id):
+    """ this doesnt work - the get() returns '   \n' instead of data """
+    """ probably need to spoof the browser """
+    type_desc = None
+    remoteurl = f'https://www.airframes.org/reg/{reg_id}'
+    res = requests.get(remoteurl)
+    if res.status_code == 200:
+        soup = BeautifulSoup(res.text, 'html.parser')
+        type_desc = soup.find('td', class_='mainname')
+        type_desc = type_desc.text.strip() if hasattr(type_desc, 'text') else None
+    return type_desc
+
+
+def getDescFromAviationFanatic(type_code):
+    type_desc = None
+    remoteurl = f'https://www.aviationfanatic.com/ent_show.php?ent=4&AT_ID={type_code}'
+    res = requests.get(remoteurl)
+    if res.status_code == 200:
+        soup = BeautifulSoup(res.text, 'html.parser')
+        type_desc = soup.find('td', class_='mainname')
+        type_desc = type_desc.text.strip() if hasattr(type_desc, 'text') else None
+    return type_desc
+
+
+def getAircraftDetailsFromBlackswan(hex_ident):
     """
     A function to collect data on an individual aircraft from the blackswan.ch website
     given its ICAO code (hex_ident)
@@ -166,12 +191,18 @@ class AircraftDB():
             for rw in res:
                 hex_ident = rw[0]
                 type_code = rw[1]
+
                 matches=self.dbhandle.execute("select type_desc from aircraft where " \
                                 "type_code=? and type_desc !='' and type_desc != '-'",
                                 (type_code,)).fetchone()
                 if matches:
                     self.dbhandle.execute('update aircraft set type_desc=? where hex_ident=?',
                             (matches[0], hex_ident,))
+                else:
+                    type_desc = getDescFromAviationFanatic(type_code)
+                    if type_desc:
+                        self.dbhandle.execute('update aircraft set type_desc=? where hex_ident=?',
+                            (type_desc, hex_ident,))
         return 
 
     def addAircraft(self, hex_ident, reg_id=None, call_sign=None, type_code=None, type_desc=None):
@@ -180,7 +211,10 @@ class AircraftDB():
             # theres already an entry for this one
             return False
         if not call_sign:
-            hex_ident, reg_id, call_sign, type_code, type_desc = getAircraftDetailsFromWeb(hex_ident)
+            hex_ident, reg_id, call_sign, type_code, type_desc = getAircraftDetailsFromBlackswan(hex_ident)
+        if type_code:
+            if not type_desc or type_desc == '' or type_desc=='-':
+                type_desc = getDescFromAviationFanatic(type_code)
         for retry in range(10):
             try:
                 self.dbhandle.execute('insert or replace into aircraft values (?,?,?,?,?)', 
