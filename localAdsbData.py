@@ -23,7 +23,11 @@ def getLatestData(dbpath, jsondir='/run/dump1090-fa', reporttime=None, lookback=
 
     if not reporttime:
         reporttime = datetime.datetime.now(tz=datetime.timezone.utc)
-    
+
+    # if receiver.json or aircraft.json is missing, the feed has just started
+    if not os.path.isfile(os.path.join(jsondir, 'receiver.json')) or \
+        not os.path.isfile(os.path.join(jsondir, 'aircraft.json')):
+        return None
     # determine how many historic files there are
     recconfig = json.load(open(os.path.join(jsondir, 'receiver.json'),'r'))
     num_hist = int(recconfig['history'])
@@ -41,7 +45,6 @@ def getLatestData(dbpath, jsondir='/run/dump1090-fa', reporttime=None, lookback=
         if checktime - int(jsd['now']) <= lookback:
             usedlist.append(jsd)
     usedlist = sorted(usedlist, key=lambda k: int(k['now']))
-    #adsblog.info(f'reviewing {len(usedlist)} files')
 
     # go through creating a list of recent aircraft
     reported = {}
