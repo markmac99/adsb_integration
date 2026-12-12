@@ -71,6 +71,8 @@ def get_values():
         mergeddata['dist'] = [distanceBetween(observer, (float(x),float(y))) for x,y in zip(mergeddata.latitude,mergeddata.longitude)]
         mergeddata['bearing'] = [bearingTo(observer, (float(x),float(y))) for x,y in zip(mergeddata.latitude,mergeddata.longitude)]
 
+        mergeddata = mergeddata.sort_values(by=['dist'], ascending=True)
+
         jsd = mergeddata.to_json(date_format='iso', orient='records')
         return jsd
     else:
