@@ -76,7 +76,7 @@ def get_values():
         jsd = mergeddata.to_json(date_format='iso', orient='records')
         return jsd
     else:
-        return None
+        return '[]'
 
 
 @app.route('/')

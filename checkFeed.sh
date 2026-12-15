@@ -21,4 +21,4 @@ if [ $currcount -le $lastcount ]; then
     sleep 30
     sudo systemctl start adsbcapture
 fi
-echo $lastcount > $data/lastcount.txt
+echo $currcount > $data/lastcount.txt

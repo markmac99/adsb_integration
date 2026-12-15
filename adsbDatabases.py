@@ -85,9 +85,9 @@ class SBSMessageDB():
         db_name         : name to use, default sbsmessages.db
 
         """
-        self.db_path = db_path
+        self.db_path = os.path.expanduser(db_path)
         self.db_name = db_name
-        db_full_name = os.path.join(db_path, f'{db_name}')
+        db_full_name = os.path.join(self.db_path, self.db_name)
         if verbose:
             print(f'opening database {db_full_name}')
         con = sqlite3.connect(db_full_name)
@@ -148,9 +148,9 @@ class AircraftDB():
         db_name         : name to use, default aircraft.db
 
         """
-        self.db_path = db_path
+        self.db_path = os.path.expanduser(db_path)
         self.db_name = db_name
-        db_full_name = os.path.join(db_path, f'{db_name}')
+        db_full_name = os.path.join(self.db_path, self.db_name)
         if verbose:
             print(f'opening database {db_full_name}')
         con = sqlite3.connect(db_full_name)
@@ -215,6 +215,8 @@ class AircraftDB():
         if type_code:
             if not type_desc or type_desc == '' or type_desc=='-':
                 type_desc = getDescFromAviationFanatic(type_code)
+        type_code = '' if not type_code else type_code
+        type_desc = '' if not type_desc else type_desc
         for retry in range(10):
             try:
                 self.dbhandle.execute('insert or replace into aircraft values (?,?,?,?,?)', 
@@ -310,9 +312,9 @@ class FlightDB():
         db_name         : name to use, default sbsmessages.db
 
         """
-        self.db_path = db_path
+        self.db_path = os.path.expanduser(db_path)
         self.db_name = db_name
-        db_full_name = os.path.join(db_path, f'{db_name}')
+        db_full_name = os.path.join(self.db_path, self.db_name)
         if verbose:
             print(f'opening database {db_full_name}')
         con = sqlite3.connect(db_full_name)
@@ -461,6 +463,81 @@ class FlightDB():
         return df
 
 
+##################################################################################################
+#
+#
+#
+##################################################################################################
+
+class LocalDB():
+    """
+    A class to handle aircraft the registration details database
+    """
+
+    def __init__(self, db_path, db_name='localadsb.db',verbose=False):
+        """
+        Create a database instance
+
+        Parameters:
+        db_path         : path to the location of the database
+        db_name         : name to use
+
+        """
+        self.db_path = os.path.expanduser(db_path)
+        self.db_name = db_name
+        db_full_name = os.path.join(self.db_path, self.db_name)
+        if verbose:
+            print(f'opening database {db_full_name}')
+        con = sqlite3.connect(db_full_name)
+        self.dbhandle = con
+        con.execute('pragma journal_mode=wal')
+        flds = ['call_sign','hex_ident','dt_logged','latitude','longitude','ground_speed','track',
+                'altitude','vertical_rate','last_upd','reg_id','type_desc','origin','destination',
+                'origin_name','dest_name']
+        fldlist = ' VARCHAR,'.join(flds) + ' VARCHAR'
+
+        con.execute(f'CREATE TABLE if not exists localmessages({fldlist})')
+        self._commitDatabase()
+        return 
+
+    def _commitDatabase(self):
+        """
+        Commit the db. This function exists so we can do lazy writes
+        """
+        self.dbhandle.commit()
+        try:
+            self.dbhandle.execute('pragma wal_checkpoint(TRUNCATE)')
+        except Exception:
+            self.dbhandle.execute('pragma wal_checkpoint(PASSIVE)')
+        return 
+
+    def closeDatabase(self):
+        """
+        Close the database, making sure we commit any pending updates
+        """
+
+        if self.dbhandle:
+            self._commitDatabase()
+            self.dbhandle.close()
+            self.dbhandle = None
+        return 
+
+    def addData(self, rawdata):
+        rawdata.to_sql('sbsmessages', self.dbhandle, if_exists='append', index=False)
+        return 
+
+    def getData(self, lookbackdt):
+        res = self.dbhandle.execute(f'select distinct * from sbsmessages where last_upd > ?)', 
+                                    (lookbackdt.timestamp(),)).fetchall()
+        return res
+    
+
+##################################################################################################
+#
+#
+#
+##################################################################################################
+
 if __name__ == '__main__':
     
     datadir, logdir, lookback, lat, lon, dist, jsondir, _, _ = getConfig()
@@ -505,12 +582,25 @@ if __name__ == '__main__':
     elif action == 'CHECK':
         if cml_args.database and cml_args.database == 'aircraft':
             db = AircraftDB(os.path.expanduser(datadir))
-            res = db.dbhandle.execute("select * from aircraft where type_desc='-' or type_desc=''").fetchall()
+            res = db.dbhandle.execute("select * from aircraft where type_desc='-' or type_desc='' or type_desc is Null").fetchall()
+            db.closeDatabase()
             df = pd.DataFrame(res, columns=['hex_ident', 'reg_id', 'call_sign', 'type_code', 'type_desc'])
-            df1 = df[df.call_sign!='']
-            df2 = df[df.reg_id!='']
+            df1 = df[df.call_sign != '']
+            df2 = df[df.reg_id != '']
             df = pd.concat([df1,df2])
             df = df.drop_duplicates()
             print(df)
+            df.reg_id.to_csv(os.path.join(datadir,'tofix.txt'), index=False, header=False)
+    elif action == 'FIX':
+        if cml_args.database and cml_args.database == 'aircraft':
+            db = AircraftDB(os.path.expanduser(datadir))
+            if os.path.isfile(os.path.join(datadir,'updates.txt')):
+                lis = open(os.path.join(datadir,'updates.txt'),'r').readlines()
+                for li in lis:
+                    reg_id, type_code, type_desc = li.strip().split(',')
+                    sqlstr = 'update aircraft set type_desc=?,type_code=? where reg_id=?'
+                    print(sqlstr, type_desc, type_code, reg_id)
+                    res = db.dbhandle.execute(sqlstr, (type_desc, type_code, reg_id,))
             db.closeDatabase()
+            #os.remove(os.path.join(datadir,'updates.txt'))
 

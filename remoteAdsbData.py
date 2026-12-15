@@ -93,6 +93,11 @@ def getNearby(lat, lon, dist, datadir, when=None, lookback=10, maxrows=25):
 
         acdb.closeDatabase()
 
+        na_type_desc = df[df.type_desc.isna()]
+        for hex_ident in na_type_desc.hex_ident:
+            idx = df.index[df.hex_ident == hex_ident]
+            df.loc[idx, 'type_desc'] = ''
+
         # merge in the route information where available
         df = df.set_index('call_sign')
         fldb = FlightDB(datadir)

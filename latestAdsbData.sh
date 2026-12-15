@@ -11,4 +11,4 @@ source ~/miniconda3/etc/profile.d/conda.sh
 conda activate adsb
 
 # this pulls in both local and remote data
-python $here/localAdsbData.py
+python $here/getLatest.py

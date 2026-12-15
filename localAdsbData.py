@@ -13,17 +13,24 @@ import pandas as pd
 from math import isnan
 
 from remoteAdsbData import getNearby
-from adsbDatabases import AircraftDB, FlightDB
+from adsbDatabases import AircraftDB, FlightDB, LocalDB
 from utils import getConfig, degreesToCardinal, distanceBetween, bearingTo
 
 adsblog = logging.getLogger("localadsb")
 
 
 def getLatestData(dbpath, jsondir='/run/dump1090-fa', reporttime=None, lookback=600):
+    rawdata = getRawData(dbpath, jsondir, reporttime, lookback)
+    augdata = augmentRawData(dbpath, rawdata)
+    return augdata
 
+
+def getRawData(dbpath, jsondir='/run/dump1090-fa', reporttime=None, lookback=600):
     if not reporttime:
         reporttime = datetime.datetime.now(tz=datetime.timezone.utc)
 
+    jsondir = os.path.expanduser(jsondir)
+    dbpath = os.path.expanduser(dbpath)
     # if receiver.json or aircraft.json is missing, the feed has just started
     if not os.path.isfile(os.path.join(jsondir, 'receiver.json')) or \
         not os.path.isfile(os.path.join(jsondir, 'aircraft.json')):
@@ -89,37 +96,9 @@ def getLatestData(dbpath, jsondir='/run/dump1090-fa', reporttime=None, lookback=
         
         # add a lastupd in datetime format
         if 'dt_logged' in df:
+            df['dt_logged'] = df.dt_logged.fillna(0)
             df['last_upd'] = [datetime.datetime.fromtimestamp(x) for x in df.dt_logged]
             df = df.sort_values(by=['last_upd'], ascending=True)
-
-        # merge in the aircraft type and registration
-        df = df.set_index('hex_ident')
-
-        acdb = AircraftDB(dbpath)
-        acdf = acdb.asDataframe()
-        df = df.join(acdf, suffixes=['','_r'])
-
-        df = df.drop(columns=['call_sign_r', 'type_code'])
-        df = df.reset_index()
-
-        na_typ = df[df.reg_id.isna()]
-        for hex_ident in na_typ.hex_ident:
-            res = acdb.addAircraft(hex_ident)
-            if res:
-                idx = df.index[df.hex_ident == hex_ident]
-                df.loc[idx, 'reg_id'] = res[1]
-                df.loc[idx, 'type_desc_r'] = res[4]
-
-        acdb.closeDatabase()
-        df = df.drop(columns=['type_desc'])
-        df = df.rename(columns={'type_desc_r': 'type_desc'})
-
-        # merge in the route information where available
-        df = df.set_index('call_sign')
-        fldb = FlightDB(dbpath)
-        fldf = fldb.asDataframe()
-        df = df.join(fldf, suffixes=['','_r'])
-        df = df.reset_index()
 
         # fill in some blanks
         if 'vertical_rate' in df:
@@ -134,6 +113,56 @@ def getLatestData(dbpath, jsondir='/run/dump1090-fa', reporttime=None, lookback=
             df['altitude'] = df.altitude.fillna(0)
         else:
             df['altitude'] = [0]*len(df)
+
+        localdb = LocalDB(dbpath)
+        localdb.addData(df)
+        localdb.closeDatabase()
+
+        return df
+    else:
+        return None
+
+    
+def augmentRawData(dbpath, rawdata):
+    if rawdata is not None:
+        # merge in the aircraft type and registration
+        df = rawdata.set_index('hex_ident')
+
+        acdb = AircraftDB(dbpath)
+        acdf = acdb.asDataframe()
+        df = df.join(acdf, suffixes=['','_r'])
+
+        if 'call_sign_r' in df:
+            df = df.drop(columns=['call_sign_r'])
+        if 'type_code' in df:
+            df = df.drop(columns=['type_code'])
+
+        df = df.reset_index()
+
+        na_typ = df[df.reg_id.isna()]
+        for hex_ident in na_typ.hex_ident:
+            res = acdb.addAircraft(hex_ident)
+            if res:
+                idx = df.index[df.hex_ident == hex_ident]
+                df.loc[idx, 'reg_id'] = res[1]
+                df.loc[idx, 'type_desc_r'] = res[4]
+
+        acdb.closeDatabase()
+        if 'type_desc_r' in df:
+            df = df.drop(columns=['type_desc'])
+            df = df.rename(columns={'type_desc_r': 'type_desc'})
+
+        na_type_desc = df[df.type_desc.isna()]
+        for hex_ident in na_type_desc.hex_ident:
+            idx = df.index[df.hex_ident == hex_ident]
+            df.loc[idx, 'type_desc'] = 'Unknown'
+
+        # merge in the route information where available
+        df = df.set_index('call_sign')
+        fldb = FlightDB(dbpath)
+        fldf = fldb.asDataframe()
+        df = df.join(fldf, suffixes=['','_r'])
+        df = df.reset_index()
 
         na_origins = df[df.origin.isna()]
         for reg_id, call_sign in zip(na_origins.reg_id,na_origins.call_sign):
@@ -162,15 +191,7 @@ if __name__ == '__main__':
     #setupLogging(logdir, 'localadsb')
     #adsblog.info('starting...')
 
-    res1 = getNearby(lat, lon, dist, datadir)
-    res2 = getLatestData(datadir, jsondir)
-    if res2 is not None and res1 is not None:
-        combi = pd.concat([res1, res2])
-    elif res2 is not None:
-        combi = res2
-    else:
-        combi = res1
-
+    combi = getLatestData(datadir, jsondir)
     if combi is not None and len(combi) > 0:
         sorteddata = combi.sort_values(by=['hex_ident', 'dt_logged'], ascending=False)
         mergeddata = sorteddata.drop_duplicates(subset=['hex_ident'], keep='first')
