@@ -583,15 +583,22 @@ if __name__ == '__main__':
         if cml_args.database and cml_args.database == 'aircraft':
             db = AircraftDB(os.path.expanduser(datadir))
             res = db.dbhandle.execute("select * from aircraft where type_desc='-' or type_desc='' or type_desc is Null").fetchall()
-            db.closeDatabase()
             df = pd.DataFrame(res, columns=['hex_ident', 'reg_id', 'call_sign', 'type_code', 'type_desc'])
             df1 = df[df.call_sign != '']
             df2 = df[df.reg_id != '']
             df = pd.concat([df1,df2])
             df = df.drop_duplicates()
             print(df)
-            df.reg_id.to_csv(os.path.join(datadir,'tofix.txt'), index=False, header=False)
-    elif action == 'FIX':
+            df.reg_id.to_csv(os.path.join(datadir,'missingtype.txt'), index=False, header=False)
+
+            res = db.dbhandle.execute("select * from aircraft where reg_id='-' or reg_id='' or reg_id is Null").fetchall()
+            db.closeDatabase()
+            df = pd.DataFrame(res, columns=['hex_ident', 'reg_id', 'call_sign', 'type_code','type_desc'])
+            df = df[df.call_sign != '']
+            df = df.drop_duplicates()
+            print(df)
+            df.to_csv(os.path.join(datadir,'missingreg.txt'), index=False, header=False)
+    elif action == 'FIXTYPE':
         if cml_args.database and cml_args.database == 'aircraft':
             db = AircraftDB(os.path.expanduser(datadir))
             if os.path.isfile(os.path.join(datadir,'updates.txt')):
@@ -601,6 +608,19 @@ if __name__ == '__main__':
                     sqlstr = 'update aircraft set type_desc=?,type_code=? where reg_id=?'
                     print(sqlstr, type_desc, type_code, reg_id)
                     res = db.dbhandle.execute(sqlstr, (type_desc, type_code, reg_id,))
+            db.closeDatabase()
+            #os.remove(os.path.join(datadir,'updates.txt'))
+    elif action == 'FIXREG':
+        if cml_args.database and cml_args.database == 'aircraft':
+            db = AircraftDB(os.path.expanduser(datadir))
+            if os.path.isfile(os.path.join(datadir,'updates.txt')):
+                lis = open(os.path.join(datadir,'updates.txt'),'r').readlines()
+                for li in lis:
+                    hex_ident, reg_id, call_sign,_,_ = li.strip().split(',')
+                    if reg_id == '-':
+                        continue
+                    res = db.dbhandle.execute('update aircraft set reg_id=? where hex_ident=?', 
+                                              (call_sign,hex_ident, ))
             db.closeDatabase()
             #os.remove(os.path.join(datadir,'updates.txt'))
 
