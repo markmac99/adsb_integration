@@ -5,6 +5,7 @@
 import sqlite3
 import os
 from time import sleep
+import datetime
 import requests
 from bs4 import BeautifulSoup
 from pyflightdata import FlightData
@@ -561,6 +562,8 @@ if __name__ == '__main__':
 
     arg_parser.add_argument( '-db', '--database',  metavar='type_desc', type=str,
         help="Type of the aircraft")
+
+    dtstr = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%d-%H%M%S')
     
     cml_args = arg_parser.parse_args()
 
@@ -601,26 +604,25 @@ if __name__ == '__main__':
     elif action == 'FIXTYPE':
         if cml_args.database and cml_args.database == 'aircraft':
             db = AircraftDB(os.path.expanduser(datadir))
-            if os.path.isfile(os.path.join(datadir,'updates.txt')):
-                lis = open(os.path.join(datadir,'updates.txt'),'r').readlines()
+            if os.path.isfile(os.path.join(datadir,'typeupdates.txt')):
+                lis = open(os.path.join(datadir,'typeupdates.txt'),'r').readlines()
                 for li in lis:
                     reg_id, type_code, type_desc = li.strip().split(',')
                     sqlstr = 'update aircraft set type_desc=?,type_code=? where reg_id=?'
                     print(sqlstr, type_desc, type_code, reg_id)
                     res = db.dbhandle.execute(sqlstr, (type_desc, type_code, reg_id,))
             db.closeDatabase()
-            #os.remove(os.path.join(datadir,'updates.txt'))
+            os.rename(os.path.join(datadir,'typeupdates.txt'),os.path.join(datadir,f'typeupdates-{dtstr}.txt') )
     elif action == 'FIXREG':
         if cml_args.database and cml_args.database == 'aircraft':
             db = AircraftDB(os.path.expanduser(datadir))
-            if os.path.isfile(os.path.join(datadir,'updates.txt')):
-                lis = open(os.path.join(datadir,'updates.txt'),'r').readlines()
+            if os.path.isfile(os.path.join(datadir,'regupdates.txt')):
+                lis = open(os.path.join(datadir,'regupdates.txt'),'r').readlines()
                 for li in lis:
                     hex_ident, reg_id, call_sign,_,_ = li.strip().split(',')
-                    if reg_id == '-':
-                        continue
+                    reg_id = call_sign if reg_id == '-' else reg_id
                     res = db.dbhandle.execute('update aircraft set reg_id=? where hex_ident=?', 
-                                              (call_sign,hex_ident, ))
+                                              (reg_id,hex_ident, ))
             db.closeDatabase()
-            #os.remove(os.path.join(datadir,'updates.txt'))
+            os.rename(os.path.join(datadir,'regupdates.txt'),os.path.join(datadir,f'regupdates-{dtstr}.txt') )
 

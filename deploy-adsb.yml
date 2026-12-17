@@ -49,8 +49,8 @@
       path: '{{destdir}}/adsbcapture.ini'
       regexp: "logs = "
       replace: "logs = {{ logdir | expandvars }}"
-  - name: restart the app
-    shell: |
-      /usr/bin/sudo /usr/bin/systemctl restart adsbcapture
-    args:
-      executable: /bin/bash  
+#  - name: restart the app
+#    shell: |
+#      /usr/bin/sudo /usr/bin/systemctl restart adsbcapture
+#    args:
+#      executable: /bin/bash  
