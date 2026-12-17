@@ -23,10 +23,14 @@
       path: '{{destdir}}/api/adsbapi.service'
       regexp: 'RUNDIR'
       replace: '{{ rundir | expandvars }}'
-
   - name: set run user in service file
     ansible.builtin.replace:
       path: '{{destdir}}/api/adsbapi.service'
       regexp: 'User='
       replace: 'User={{ ansible_user }}'
+  - name: restart the api
+    shell: |
+      /usr/bin/sudo /usr/bin/systemctl restart adsbapi
+    args:
+      executable: /bin/bash  
     
