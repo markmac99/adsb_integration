@@ -14,9 +14,9 @@ from math import isnan
 
 from remoteAdsbData import getNearby
 from adsbDatabases import AircraftDB, FlightDB, LocalDB, AircraftTypeDB
-from utils import getConfig, degreesToCardinal, distanceBetween, bearingTo
+from utils import getConfig, degreesToCardinal, distanceBetween, bearingTo, setupLogging
 
-adsblog = logging.getLogger("localadsb")
+adsblog = logging.getLogger("adsblogger")
 
 
 def getLatestData(dbpath, jsondir='/run/dump1090-fa', reporttime=None, lookback=600):
@@ -204,8 +204,8 @@ if __name__ == '__main__':
     os.makedirs(datadir, exist_ok=True)    
     os.makedirs(logdir, exist_ok=True)    
 
-    #setupLogging(logdir, 'localadsb')
-    #adsblog.info('starting...')
+    setupLogging(logdir, 'localadsb')
+    adsblog.info('starting...')
 
     combi = getLatestData(datadir, jsondir)
     if combi is not None and len(combi) > 0:
@@ -222,4 +222,4 @@ if __name__ == '__main__':
         print(mergeddata)
     else:
         print('nothing to display')
-    #adsblog.info('....done')
+    adsblog.info('....done')

@@ -17,7 +17,7 @@ from localAdsbData import getLatestData
 from adsbDatabases import AircraftDB, FlightDB
 from utils import getConfig, distanceBetween, bearingTo, setupLogging
 
-adsblog = logging.getLogger("localadsb")
+adsblog = logging.getLogger("adsblogger")
 
 
 if __name__ == '__main__':
@@ -27,7 +27,7 @@ if __name__ == '__main__':
     os.makedirs(datadir, exist_ok=True)    
     os.makedirs(logdir, exist_ok=True)    
 
-    setupLogging(logdir, 'localadsb')
+    setupLogging(logdir, 'latestadsb')
     adsblog.info('starting...')
 
     res1 = getNearby(lat, lon, dist, datadir)

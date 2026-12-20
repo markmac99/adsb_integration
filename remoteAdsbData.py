@@ -12,7 +12,7 @@ import logging
 from adsbDatabases import SBSMessageDB, AircraftDB, FlightDB, AircraftTypeDB
 from utils import getConfig, setupLogging, degreesToCardinal
 
-adsblog = logging.getLogger("remoteadsb")
+adsblog = logging.getLogger("adsblogger")
 adsblog.setLevel(logging.INFO)
 
 # Earth circumference is 40,000 km more or less
