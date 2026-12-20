@@ -41,3 +41,13 @@ def test_getMangledType():
     type_desc = db.getType(type_code)
     assert type_desc is None
     db.closeDatabase()
+
+def test_addTypeByRegId():
+    db = AircraftTypeDB(datadir)
+    # lookup aircraft from Nepal as a test
+    cod, desc = db.addTypeByRegId('9N-AMZ')
+    assert cod == 'AT75'
+    assert desc == 'ATR 72-500'
+    db.closeDatabase()
+
+
