@@ -13,7 +13,7 @@ import pandas as pd
 from math import isnan
 
 from remoteAdsbData import getNearby
-from adsbDatabases import AircraftDB, FlightDB, LocalDB
+from adsbDatabases import AircraftDB, FlightDB, LocalDB, AircraftTypeDB
 from utils import getConfig, degreesToCardinal, distanceBetween, bearingTo
 
 adsblog = logging.getLogger("localadsb")
@@ -152,10 +152,18 @@ def augmentRawData(dbpath, rawdata):
             df = df.drop(columns=['type_desc'])
             df = df.rename(columns={'type_desc_r': 'type_desc'})
 
+        actdb = AircraftTypeDB(dbpath)
         na_type_desc = df[df.type_desc.isna()]
         for hex_ident in na_type_desc.hex_ident:
             idx = df.index[df.hex_ident == hex_ident]
-            df.loc[idx, 'type_desc'] = 'Unknown'
+            type_code = df.loc[idx, 'type_code']
+            type_desc = 'Unknown'
+            if type_code:
+                type_code = type_code.iloc[0]
+                res = actdb.getType(type_code)
+                type_desc = res if res else 'Unknown'
+            df.loc[idx, 'type_desc'] = type_desc
+        actdb.closeDatabase()
 
         # merge in the route information where available
         df = df.set_index('call_sign')

@@ -189,32 +189,45 @@ class AircraftDB():
         res = self.dbhandle.execute("select hex_ident, type_code from aircraft where " \
                             "(type_desc='' or type_desc='-') and type_code <>'-' and type_code <> ''").fetchall()
         if res:
+            actdb = AircraftTypeDB(self.db_path)
             for rw in res:
                 hex_ident = rw[0]
                 type_code = rw[1]
 
-                matches=self.dbhandle.execute("select type_desc from aircraft where " \
-                                "type_code=? and type_desc !='' and type_desc != '-'",
-                                (type_code,)).fetchone()
-                if matches:
+                type_desc = actdb.getType(type_code)
+                if  type_desc:
                     self.dbhandle.execute('update aircraft set type_desc=? where hex_ident=?',
-                            (matches[0], hex_ident,))
+                        (type_desc, hex_ident,))
                 else:
-                    type_desc = getDescFromAviationFanatic(type_code)
-                    if type_desc:
-                        self.dbhandle.execute('update aircraft set type_desc=? where hex_ident=?',
-                            (type_desc, hex_ident,))
+                    matches=self.dbhandle.execute("select type_desc from aircraft where " \
+                                "type_code=? and type_desc !='' and type_desc != '-' and type_desc is not Null limit 1",
+                                (type_code,)).fetchone()
+                    if matches:
+                        type_desc = matches[0]
+                    else:
+                        type_desc = getDescFromAviationFanatic(type_code)
+                if type_desc and type_desc !='':
+                    self.dbhandle.execute('update aircraft set type_desc=? where hex_ident=?',
+                        (type_desc, hex_ident,))
+                actdb.addType(type_code, type_desc)
+            actdb.closeDatabase()
         return 
 
     def addAircraft(self, hex_ident, reg_id=None, call_sign=None, type_code=None, type_desc=None):
+
         res = self.dbhandle.execute('select call_sign from aircraft where hex_ident=?',(hex_ident,)).fetchone()
         if res:
             # theres already an entry for this one
-            return False
+            return None
+        
         if not call_sign:
             hex_ident, reg_id, call_sign, type_code, type_desc = getAircraftDetailsFromBlackswan(hex_ident)
         if type_code:
-            if not type_desc or type_desc == '' or type_desc=='-':
+            if not type_desc or type_desc.strip('-') == '':
+                actdb = AircraftTypeDB(self.db_path)
+                type_desc = actdb.getType(type_code)
+                actdb.closeDatabase()
+            if not type_desc or type_desc.strip('-') == '':
                 type_desc = getDescFromAviationFanatic(type_code)
         type_code = '' if not type_code else type_code
         type_desc = '' if not type_desc else type_desc
@@ -223,7 +236,10 @@ class AircraftDB():
                 self.dbhandle.execute('insert or replace into aircraft values (?,?,?,?,?)', 
                                     (hex_ident.upper(), reg_id, call_sign, type_code, type_desc))
                 self._commitDatabase()
-                return [hex_ident.upper(), reg_id, call_sign, type_code, type_desc]
+                actdb = AircraftTypeDB(self.db_path)
+                actdb.addType(type_code, type_desc)
+                actdb.closeDatabase()
+                return (hex_ident.upper(), reg_id, call_sign, type_code, type_desc)
             except sqlite3.OperationalError as e:
                 print(f'failed to insert {hex_ident}, try {retry+1}/10')
                 print(f'reason: {e}')
@@ -236,31 +252,22 @@ class AircraftDB():
         return None
 
     def getAircraft(self, hex_ident=None, reg_id=None, call_sign=None, req_field=None):
+        res = None
         if hex_ident:
             res = self.dbhandle.execute('select hex_ident, reg_id, call_sign, type_code, type_desc ' \
-                                        'from aircraft where hex_ident=?', (hex_ident.upper(),)).fetchall()
-            if len(res) == 0:
-                return self.addAircraft(hex_ident)
+                                        'from aircraft where hex_ident=?', (hex_ident.upper(),)).fetchone()
         elif call_sign:
             res = self.dbhandle.execute('select hex_ident, reg_id, call_sign, type_code, type_desc ' \
-                                        'from aircraft where call_sign=?', (call_sign,)).fetchall()
+                                        'from aircraft where call_sign=?', (call_sign,)).fetchone()
         elif reg_id:
             res = self.dbhandle.execute('select hex_ident, reg_id, call_sign, type_code, type_desc ' \
-                                        'from aircraft where reg_id=?', (reg_id,)).fetchall()
+                                        'from aircraft where reg_id=?', (reg_id,)).fetchone()
         else:
             print('must pass one of hex_ident, call_sign or reg_id')
-            return None
-        if res:
-            return res[0]
-        else:
-            return None
-
-    def getAircraftType(self, hex_ident):
-        vals = self.getAircraft(hex_ident)
-        if vals:
-            return vals[4]
-        else: 
-            return ''
+            return res
+        if not res or len(res) == 0: 
+            res = self.addAircraft(hex_ident)
+        return res if res else None
 
     def updateAircraftDesc(self, type_desc, call_sign=None, reg_id=None, hex_ident=None):
         if call_sign:
@@ -272,11 +279,11 @@ class AircraftDB():
         self._commitDatabase()
         return 
 
-    def updateAircraftReg(self, hex_ident, reg_id):
+    def updateRegId(self, hex_ident, reg_id):
         self.dbhandle.execute('update aircraft set reg_id=? where hex_ident=?',(reg_id, hex_ident))
         self._commitDatabase()
 
-    def updateAircraftCallsign(self, hex_ident, call_sign):
+    def updateCallsign(self, hex_ident, call_sign):
         self.dbhandle.execute('update aircraft set call_sign=? where hex_ident=?',(call_sign, hex_ident))
         self._commitDatabase()
 
@@ -532,6 +539,101 @@ class LocalDB():
                                     (lookbackdt.timestamp(),)).fetchall()
         return res
     
+##################################################################################################
+#
+#
+#
+##################################################################################################
+
+class AircraftTypeDB():
+    """
+    A class to handle aircraft the registration details database
+    """
+
+    def __init__(self, db_path, db_name='types.db',verbose=False):
+        """
+        Create a database instance
+
+        Parameters:
+        db_path         : path to the location of the database
+        db_name         : name to use, default types.db
+
+        """
+        self.db_path = os.path.expanduser(db_path)
+        self.db_name = db_name
+        db_full_name = os.path.join(self.db_path, self.db_name)
+        if verbose:
+            print(f'opening database {db_full_name}')
+        con = sqlite3.connect(db_full_name)
+        self.dbhandle = con
+        con.execute('pragma journal_mode=wal')
+        con.execute('CREATE TABLE if not exists types(type_code VARCHAR UNIQUE, type_desc VARCHAR)')
+        self._commitDatabase()
+
+    def _commitDatabase(self):
+        """
+        Commit the db. This function exists so we can do lazy writes
+        """
+        self.dbhandle.commit()
+        try:
+            self.dbhandle.execute('pragma wal_checkpoint(TRUNCATE)')
+        except Exception:
+            self.dbhandle.execute('pragma wal_checkpoint(PASSIVE)')
+        return 
+
+    def closeDatabase(self):
+        """
+        Close the database, making sure we commit any pending updates
+        """
+
+        if self.dbhandle:
+            self._commitDatabase()
+            self.dbhandle.close()
+            self.dbhandle = None
+        return 
+
+    def addType(self, type_code, type_desc):
+        """
+        Add a type and type-code the database. 
+        """
+        if not type_code or type_code.strip('-') =='' or not type_desc or type_desc.strip('-') =='':
+            return False
+        self.dbhandle.execute('insert or ignore into types values(?,?)',(type_code, type_desc,))
+        return True
+
+    def delType(self, type_code):
+        """
+        Remove a type from the database given its type_code. 
+        """
+        if not type_code or type_code.strip('-') =='':
+            return False
+        self.dbhandle.execute('delete from types where type_code=?',(type_code,))
+        self._commitDatabase()
+        return True
+    
+    def getType(self, type_code):
+        """
+        Retrieve a type description given a type_code. 
+        Returns None if not in the database.
+        """
+        res = self.dbhandle.execute('select type_desc from types where type_code=?',(type_code,)).fetchone()
+        return res[0] if res else None
+
+    def loadFromAircraftDB(self):
+        """
+        Populate the types database with known types from the Aircraft DB. 
+        Only the first instance of any type will be inserted.
+        """
+        acdb = AircraftDB(self.db_path)
+        res = acdb.dbhandle.execute('select distinct type_code from aircraft').fetchall()
+        for actype in res:
+            desc = acdb.dbhandle.execute("select distinct type_desc from aircraft where type_code=? and " \
+                                            "type_desc != '' and type_desc != '-' and type_desc is not Null limit 1",(actype[0],)).fetchone()
+
+            sts = self.addType(actype[0], desc[0])
+
+        acdb.closeDatabase()
+        self._commitDatabase()
 
 ##################################################################################################
 #
@@ -585,44 +687,39 @@ if __name__ == '__main__':
     elif action == 'CHECK':
         if cml_args.database and cml_args.database == 'aircraft':
             db = AircraftDB(os.path.expanduser(datadir))
-            res = db.dbhandle.execute("select * from aircraft where type_desc='-' or type_desc='' or type_desc is Null").fetchall()
+            sqlstr = "select * from aircraft where type_desc='-' or type_desc='' or type_desc is Null or "\
+                "reg_id='-' or reg_id='' or reg_id is Null"
+            res = db.dbhandle.execute(sqlstr).fetchall()
             df = pd.DataFrame(res, columns=['hex_ident', 'reg_id', 'call_sign', 'type_code', 'type_desc'])
-            df1 = df[df.call_sign != '']
-            df2 = df[df.reg_id != '']
-            df = pd.concat([df1,df2])
             df = df.drop_duplicates()
             print(df)
-            df.reg_id.to_csv(os.path.join(datadir,'missingtype.txt'), index=False, header=False)
+            df.to_csv(os.path.join(datadir,'missingdata.csv'), index=False)
 
-            res = db.dbhandle.execute("select * from aircraft where reg_id='-' or reg_id='' or reg_id is Null").fetchall()
-            db.closeDatabase()
-            df = pd.DataFrame(res, columns=['hex_ident', 'reg_id', 'call_sign', 'type_code','type_desc'])
-            df = df[df.call_sign != '']
-            df = df.drop_duplicates()
-            print(df)
-            df.to_csv(os.path.join(datadir,'missingreg.txt'), index=False, header=False)
-    elif action == 'FIXTYPE':
+    elif action == 'FIXALL':
         if cml_args.database and cml_args.database == 'aircraft':
             db = AircraftDB(os.path.expanduser(datadir))
-            if os.path.isfile(os.path.join(datadir,'typeupdates.txt')):
-                lis = open(os.path.join(datadir,'typeupdates.txt'),'r').readlines()
+            if os.path.isfile(os.path.join(datadir,'updates.csv')):
+                lis = open(os.path.join(datadir,'updates.csv'),'r').readlines()
                 for li in lis:
-                    reg_id, type_code, type_desc = li.strip().split(',')
-                    sqlstr = 'update aircraft set type_desc=?,type_code=? where reg_id=?'
-                    print(sqlstr, type_desc, type_code, reg_id)
-                    res = db.dbhandle.execute(sqlstr, (type_desc, type_code, reg_id,))
+                    if 'hex_ident' in li:
+                        continue
+                    hex_ident, reg_id, call_sign, type_code, type_desc = li.strip().split(',')
+                    sqlstr = 'update aircraft set '
+                    if reg_id.strip() != '':
+                        sqlstr += f"reg_id='{reg_id}',"
+                    if call_sign.strip() != '':
+                        sqlstr += f"call_sign='{call_sign}',"
+                    if type_code.strip() != '':
+                        sqlstr += f"type_code='{type_code}',"
+                    if type_desc.strip() != '':
+                        sqlstr += f"type_desc='{type_desc}',"
+                    sqlstr = sqlstr[:-1] + f" where hex_ident = '{hex_ident}'"
+                    print(sqlstr)
+                    res = db.dbhandle.execute(sqlstr)
+                os.rename(os.path.join(datadir,'updates.csv'),os.path.join(datadir,f'updates-{dtstr}.csv') )
             db.closeDatabase()
-            os.rename(os.path.join(datadir,'typeupdates.txt'),os.path.join(datadir,f'typeupdates-{dtstr}.txt') )
-    elif action == 'FIXREG':
-        if cml_args.database and cml_args.database == 'aircraft':
-            db = AircraftDB(os.path.expanduser(datadir))
-            if os.path.isfile(os.path.join(datadir,'regupdates.txt')):
-                lis = open(os.path.join(datadir,'regupdates.txt'),'r').readlines()
-                for li in lis:
-                    hex_ident, reg_id, call_sign,_,_ = li.strip().split(',')
-                    reg_id = call_sign if reg_id == '-' else reg_id
-                    res = db.dbhandle.execute('update aircraft set reg_id=? where hex_ident=?', 
-                                              (reg_id,hex_ident, ))
-            db.closeDatabase()
-            os.rename(os.path.join(datadir,'regupdates.txt'),os.path.join(datadir,f'regupdates-{dtstr}.txt') )
 
+            # When the database is opened, any missing type_descs are updated, if the 
+            # type_code is already in the database. So open and close the DB to force this to run
+            db = AircraftDB(os.path.expanduser(datadir))
+            db.closeDatabase()
