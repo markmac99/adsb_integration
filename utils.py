@@ -28,7 +28,7 @@ def setupLogging(logdir, logprefix):
     adsblog.addHandler(handler)
 
     ch = logging.StreamHandler(sys.stdout)
-    ch.setLevel(logging.WARNING)
+    ch.setLevel(logging.INFO)
     formatter = logging.Formatter(fmt='%(asctime)s-%(levelname)s-%(module)s-line:%(lineno)d - %(message)s', 
         datefmt='%Y/%m/%d %H:%M:%S')
     ch.setFormatter(formatter)

@@ -15,7 +15,7 @@ from math import isnan
 from remoteAdsbData import getNearby
 from localAdsbData import getLatestData
 from adsbDatabases import AircraftDB, FlightDB
-from utils import getConfig, degreesToCardinal, distanceBetween, bearingTo
+from utils import getConfig, distanceBetween, bearingTo, setupLogging
 
 adsblog = logging.getLogger("localadsb")
 
@@ -27,8 +27,8 @@ if __name__ == '__main__':
     os.makedirs(datadir, exist_ok=True)    
     os.makedirs(logdir, exist_ok=True)    
 
-    #setupLogging(logdir, 'localadsb')
-    #adsblog.info('starting...')
+    setupLogging(logdir, 'localadsb')
+    adsblog.info('starting...')
 
     res1 = getNearby(lat, lon, dist, datadir)
     res2 = getLatestData(datadir, jsondir)
@@ -53,4 +53,4 @@ if __name__ == '__main__':
         print(mergeddata)
     else:
         print('nothing to display')
-    #adsblog.info('....done')
+    adsblog.info('....done')

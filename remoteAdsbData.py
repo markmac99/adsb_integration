@@ -9,7 +9,7 @@ import numpy as np
 from time import sleep
 import logging
 
-from adsbDatabases import SBSMessageDB, AircraftDB, FlightDB
+from adsbDatabases import SBSMessageDB, AircraftDB, FlightDB, AircraftTypeDB
 from utils import getConfig, setupLogging, degreesToCardinal
 
 adsblog = logging.getLogger("remoteadsb")
@@ -20,6 +20,8 @@ EARTHDIA = 40000
 
 
 def getNearby(lat, lon, dist, datadir, when=None, lookback=10, maxrows=25):
+
+    adsblog.info('starting remote data filter')
     if not when:
         when = datetime.datetime.now(tz=datetime.timezone.utc)
         dtstr = datetime.datetime.now(tz=datetime.timezone.utc).strftime('%Y%m%d')
@@ -44,7 +46,8 @@ def getNearby(lat, lon, dist, datadir, when=None, lookback=10, maxrows=25):
                         'longitude', 'vertical_rate']
 
     selflds = ','.join(fldlist)
-    
+
+    adsblog.info('reading database')
     db = SBSMessageDB(datadir)
     res = db.dbhandle.execute(f'select {selflds} from sbsmessages where {wherestr}')
     filtdf = pd.DataFrame(res, columns=fldlist)
@@ -58,9 +61,10 @@ def getNearby(lat, lon, dist, datadir, when=None, lookback=10, maxrows=25):
             testtime = when - datetime.timedelta(minutes=i)
             resdf = filtdf[filtdf.dt_logged > testtime.timestamp()]
             if len(resdf) > 0:
-                print('got some data from adsbhub')
+                adsblog.info('got some data from adsbhub')
                 break
             i = i+1
+
         if 'call_sign' in resdf and 'dt_logged' in resdf:
             resdf = resdf.dropna(subset=['call_sign', 'dt_logged'])
         resdf['hex_ident'] = [f'{x:>06s}' for x in resdf.hex_ident]
@@ -71,7 +75,7 @@ def getNearby(lat, lon, dist, datadir, when=None, lookback=10, maxrows=25):
 
         resdf = resdf.head(maxrows)
 
-
+        adsblog.info('augmenting data')
         # merge in the aircraft type and registration
         df = resdf.set_index('hex_ident')
         df = df.drop(columns=['aircraft_id'])
@@ -93,10 +97,24 @@ def getNearby(lat, lon, dist, datadir, when=None, lookback=10, maxrows=25):
 
         acdb.closeDatabase()
 
+        actdb = AircraftTypeDB(datadir)
         na_type_desc = df[df.type_desc.isna()]
         for hex_ident in na_type_desc.hex_ident:
             idx = df.index[df.hex_ident == hex_ident]
-            df.loc[idx, 'type_desc'] = ''
+            type_code = df.loc[idx, 'type_code']
+            type_desc = 'Unknown'
+            if not type_code:
+                reg_id = df.loc[idx, 'reg_id'].iloc[0]
+                type_code, type_desc = actdb.addTypeByRegId(reg_id)
+            if type_code and type_desc == 'Unknown':
+                type_code = type_code.iloc[0]
+                res = actdb.getType(type_code)
+                type_desc = res if res else 'Unknown'
+            if type_code:
+                df.loc[idx, 'type_code'] = type_code
+            df.loc[idx, 'type_desc'] = type_desc
+        actdb.closeDatabase()
+
 
         # merge in the route information where available
         df = df.set_index('call_sign')
@@ -122,7 +140,7 @@ def getNearby(lat, lon, dist, datadir, when=None, lookback=10, maxrows=25):
 
         fldb.closeDatabase()
         resdf = df 
-
+        adsblog.info('done, returning augmented data')
     return resdf
 
     

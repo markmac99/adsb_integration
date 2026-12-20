@@ -20,8 +20,11 @@ adsblog = logging.getLogger("localadsb")
 
 
 def getLatestData(dbpath, jsondir='/run/dump1090-fa', reporttime=None, lookback=600):
+    adsblog.info('starting local data grab')
     rawdata = getRawData(dbpath, jsondir, reporttime, lookback)
+    adsblog.info('got raw data')
     augdata = augmentRawData(dbpath, rawdata)
+    adsblog.info('augmented it, returning local data')
     return augdata
 
 
@@ -165,6 +168,8 @@ def augmentRawData(dbpath, rawdata):
                 type_code = type_code.iloc[0]
                 res = actdb.getType(type_code)
                 type_desc = res if res else 'Unknown'
+            if type_code:
+                df.loc[idx, 'type_code'] = type_code
             df.loc[idx, 'type_desc'] = type_desc
         actdb.closeDatabase()
 
