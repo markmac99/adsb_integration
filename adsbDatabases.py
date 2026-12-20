@@ -601,6 +601,22 @@ class AircraftTypeDB():
         self.dbhandle.execute('insert or ignore into types values(?,?)',(type_code, type_desc,))
         return True
 
+    def addTypeByRegId(self, reg_id):
+        """
+        Add a type and type-code the database using the reg-id and FlightAPI. 
+        """
+        if not reg_id or reg_id.strip('-') =='':
+            return None, 'Unknown'
+        api = FlightData()
+        jsondata = api.get_info_by_tail_number(reg_id)
+        if not jsondata:
+            return None, 'Unknown'
+        else:
+            type_code = jsondata['model']['code']
+            type_desc = jsondata['model']['text']
+            self.addType(type_code, type_desc)
+            return type_code, type_desc
+
     def delType(self, type_code):
         """
         Remove a type from the database given its type_code. 
