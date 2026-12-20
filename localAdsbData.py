@@ -158,7 +158,10 @@ def augmentRawData(dbpath, rawdata):
             idx = df.index[df.hex_ident == hex_ident]
             type_code = df.loc[idx, 'type_code']
             type_desc = 'Unknown'
-            if type_code:
+            if not type_code:
+                reg_id = df.loc[idx, 'reg_id'].iloc[0]
+                type_code, type_desc = actdb.addTypeByRegId(reg_id)
+            if type_code and type_desc == 'Unknown':
                 type_code = type_code.iloc[0]
                 res = actdb.getType(type_code)
                 type_desc = res if res else 'Unknown'
