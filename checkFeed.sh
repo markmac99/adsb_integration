@@ -12,6 +12,12 @@ conda activate adsb
 
 source <(grep = $here/adsbcapture.ini | sed 's/ *= */=/g')
 
+# apply any pending updates
+$here/maintenance.sh FIXALL -db aircraft
+
+# create a report of any new bad data
+$here/maintenance.sh CHECK -db aircraft
+
 currcount=$(sqlite3 $data/sbsmessages.db "select count(*) from sbsmessages")
 lastcount=$(cat $data/lastcount.txt)
 
