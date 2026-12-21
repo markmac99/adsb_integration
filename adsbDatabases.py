@@ -213,6 +213,12 @@ class AircraftDB():
             actdb.closeDatabase()
         return 
 
+    def fixupCallSign(self, call_sign, reg_id):
+        if call_sign and len(call_sign.strip()) > 1:
+            return call_sign
+        call_sign = reg_id.replace('-','')
+        return call_sign
+
     def addAircraft(self, hex_ident, reg_id=None, call_sign=None, type_code=None, type_desc=None):
 
         res = self.dbhandle.execute('select call_sign from aircraft where hex_ident=?',(hex_ident,)).fetchone()
@@ -231,6 +237,7 @@ class AircraftDB():
                 type_desc = getDescFromAviationFanatic(type_code)
         type_code = '' if not type_code else type_code
         type_desc = '' if not type_desc else type_desc
+        call_sign = self.fixupCallSign(call_sign, reg_id)
         for retry in range(10):
             try:
                 self.dbhandle.execute('insert or replace into aircraft values (?,?,?,?,?)', 
@@ -592,13 +599,16 @@ class AircraftTypeDB():
             self.dbhandle = None
         return 
 
-    def addType(self, type_code, type_desc):
+    def addType(self, type_code, type_desc, force=False):
         """
         Add a type and type-code the database. 
         """
         if not type_code or type_code.strip('-') =='' or not type_desc or type_desc.strip('-') =='':
             return False
-        self.dbhandle.execute('insert or ignore into types values(?,?)',(type_code, type_desc,))
+        if force:
+            self.dbhandle.execute('insert or replace into types values(?,?)',(type_code, type_desc,))
+        else:
+            self.dbhandle.execute('insert or ignore into types values(?,?)',(type_code, type_desc,))
         return True
 
     def addTypeByRegId(self, reg_id):
