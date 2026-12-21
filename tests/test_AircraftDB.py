@@ -31,3 +31,18 @@ def test_getByBadHexId():
     res = db.getAircraft(hex_ident='FFFFFF')
     assert res == ('FFFFFF','','','','')
     db.closeDatabase()
+
+
+def test_fixupCallsign():
+    db = AircraftDB(datadir)
+    res = db.fixupCallSign('','G-FIFI')
+    assert res == 'GFIFI'
+
+    db = AircraftDB(datadir)
+    res = db.fixupCallSign('-','G-FIFI')
+    assert res == 'GFIFI'
+
+def test_fixupCallsignWasGood():
+    db = AircraftDB(datadir)
+    res = db.fixupCallSign('ABC123','G-FIFI')
+    assert res == 'ABC123'
