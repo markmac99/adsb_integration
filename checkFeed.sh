@@ -12,6 +12,8 @@ conda activate adsb
 
 source <(grep = $here/adsbcapture.ini | sed 's/ *= */=/g')
 
+$here/routineMaintenance.sh
+
 # apply any pending updates
 $here/maintenance.sh FIXALL -db aircraft
 

@@ -742,7 +742,7 @@ if __name__ == '__main__':
                     sqlstr = sqlstr[:-1] + f" where hex_ident = '{hex_ident}'"
                     print(sqlstr)
                     res = db.dbhandle.execute(sqlstr)
-                os.rename(os.path.join(datadir,'updates.csv'),os.path.join(datadir,f'updates-{dtstr}.csv') )
+                os.rename(os.path.join(datadir,'updates.csv'),os.path.join(datadir,'updates',f'updates-{dtstr}.csv') )
             db.closeDatabase()
 
             # When the database is opened, any missing type_descs are updated, if the 
