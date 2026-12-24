@@ -56,14 +56,11 @@ def getNearby(lat, lon, dist, datadir, when=None, lookback=10, maxrows=25):
     if len(filtdf)  > 0: 
         filtdf['dt_logged'] = [datetime.datetime.strptime(f'{x}_{y}','%Y/%m/%d_%H:%M:%S.%f').timestamp()
                                 for x,y in zip(filtdf.date_message_logged,filtdf.time_message_logged)]
-        lookback = int(lookback)
-        for i in range(lookback, lookback*10):
-            testtime = when - datetime.timedelta(minutes=i)
-            resdf = filtdf[filtdf.dt_logged > testtime.timestamp()]
-            if len(resdf) > 0:
-                adsblog.info('got some data from adsbhub')
-                break
-            i = i+1
+        filtdf = filtdf.sort_values(by=['dt_logged','call_sign'], ascending=[False, True])
+        filtdf = filtdf.drop_duplicates(subset=['call_sign'], keep='first')
+        resdf = filtdf.head(maxrows)
+        nowts =datetime.datetime.now(datetime.timezone.utc).timestamp()
+        resdf = resdf[nowts-resdf.dt_logged < 60*lookback]
 
         if 'call_sign' in resdf and 'dt_logged' in resdf:
             resdf = resdf.dropna(subset=['call_sign', 'dt_logged'])
@@ -72,8 +69,6 @@ def getNearby(lat, lon, dist, datadir, when=None, lookback=10, maxrows=25):
         resdf['last_upd'] = [datetime.datetime.fromtimestamp(x) for x in resdf.dt_logged]
         resdf = resdf.drop(columns=['date_message_logged','time_message_logged'])
         resdf = resdf.sort_values(by=['last_upd'], ascending=True)
-
-        resdf = resdf.head(maxrows)
 
         adsblog.info('augmenting data')
         # merge in the aircraft type and registration
