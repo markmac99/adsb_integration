@@ -4,7 +4,7 @@
 # version: 1.06
 # ------------------------------------------------------------------
 
-ckey='W9AFO}pXwjLmAy#$M9TrO:=vi0aQRxSP,QymV:m1974!m!),Sl4,kX2k},=Z{QN{cBXKBjViJ?TSyZDtGO*U.{88MZZp54tH_}uSoTjST13H[gno5wlTjpXQu'
+ckey='INSERTKEYHERE'
 cmd="nc -w 60 localhost 30002 | nc -w 60 data.adsbhub.org 5001"
 #cmd="nc -w 60 localhost 30002 | nc -w 60 94.130.23.233 5001"
 myip4="0.0.0.0"
